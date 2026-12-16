@@ -7,7 +7,7 @@ namespace Vimatech\AuditLog\Tests\Fixtures;
 use Illuminate\Database\Eloquent\Model;
 use Vimatech\AuditLog\Concerns\Auditable;
 
-final class Tenancy extends Model
+final class VisibleLease extends Model
 {
     use Auditable;
 
