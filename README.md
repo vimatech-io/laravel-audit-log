@@ -197,7 +197,7 @@ On PostgreSQL the application account also needs `USAGE` on the table's id seque
 
 A dedicated connection changes more than privileges: it changes what a rollback does to the entry. On the default connection, `Audit::record()` runs inside whatever transaction the business logic already opened, so a `DB::transaction()` that later throws rolls the audit entry back with it: the log then agrees with what is actually in the database. On a dedicated connection, the insert happens on a separate database session with its own transaction, so it survives a rollback of the business transaction: the log then asserts that an action was taken even though, from the application's point of view, it never happened.
 
-Neither behavior is wrong, but they are not interchangeable. Choose the default connection when the log must agree with the data, and the dedicated connection when the log must survive whatever happens to the business transaction, including a crash mid-commit. Confirmed directly: wrapping `Audit::record()` in a `DB::transaction()` that later throws leaves the entries table empty on the default connection, and holding one entry on a dedicated connection.
+Neither behavior is wrong, but they are not interchangeable. Choose the default connection when the log must agree with the data, and the dedicated connection when the log must survive whatever happens to the business transaction. The test suite covers both: `Audit::record()` inside a `DB::transaction()` that then throws leaves no entry on the default connection, and leaves the entry in place on a dedicated connection. The same holds for `AuditEntryRecorded` (see Events).
 
 ## Retention
 

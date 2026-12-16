@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Vimatech\AuditLog\Events\AuditEntryRecorded;
 use Vimatech\AuditLog\Facades\Audit;
+use Vimatech\AuditLog\Models\AuditEntry;
 
 function listenForRecordedEntries(): ArrayObject
 {
@@ -87,4 +88,32 @@ it('announces an entry on a dedicated connection although the business transacti
     }
 
     expect($seen->getArrayCopy())->toBe([['invoice.sent', 0]]);
+});
+
+it('rolls an entry back with the business transaction on the default connection', function (): void {
+    try {
+        DB::transaction(function (): void {
+            Audit::record('invoice.sent');
+
+            throw new RuntimeException('business failure');
+        });
+    } catch (RuntimeException) {
+    }
+
+    expect(AuditEntry::query()->count())->toBe(0);
+});
+
+it('keeps an entry on a dedicated connection when the business transaction rolls back', function (): void {
+    useDedicatedConnection();
+
+    try {
+        DB::connection()->transaction(function (): void {
+            Audit::record('invoice.sent');
+
+            throw new RuntimeException('business failure');
+        });
+    } catch (RuntimeException) {
+    }
+
+    expect(DB::connection('audit')->table((new AuditEntry)->getTable())->pluck('action')->all())->toBe(['invoice.sent']);
 });
