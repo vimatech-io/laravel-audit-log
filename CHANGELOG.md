@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `composer.json`: the package `homepage` now points to `https://vimatech.io/open-source/`, and the author entry carries a `homepage` (`https://adelzemzemi.com/`). Packagist metadata only, no code change.
 
+### Fixed
+
+- A subject implementing `ProvidesAuditTenant` whose `auditTenant()` returns null now falls back to the tenant on `AuditContext`, as the documented cascade always said. It used to record no tenant, or, with `audit-log.require_tenant` on, throw `AuditEntryHasNoTenant` although the context carried one: through the `Auditable` trait that exception came after the business row was already written.
+
 ## [1.0.0] - 2026-09-26
 
 First release.

@@ -67,9 +67,8 @@ final class AuditRecorder
      */
     public function resolveTenant(string $action, ?Model $subject): TenantDecision
     {
-        $tenant = $subject instanceof ProvidesAuditTenant
-            ? $subject->auditTenant()
-            : app(AuditContext::class)->tenant();
+        $tenant = ($subject instanceof ProvidesAuditTenant ? $subject->auditTenant() : null)
+            ?? app(AuditContext::class)->tenant();
 
         if ($tenant !== null) {
             return TenantDecision::of($tenant);
