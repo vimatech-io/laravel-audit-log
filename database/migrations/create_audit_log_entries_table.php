@@ -52,7 +52,15 @@ return new class extends Migration
             $table->index('request_id');
         });
 
-        AppendOnlyTrigger::install($table, $connection);
+        // MySQL and MariaDB commit DDL as they go: a table left without its trigger
+        // would make the next attempt fail on "table already exists".
+        try {
+            AppendOnlyTrigger::install($table, $connection);
+        } catch (Throwable $exception) {
+            Schema::connection($connection)->dropIfExists($table);
+
+            throw $exception;
+        }
     }
 
     public function down(): void

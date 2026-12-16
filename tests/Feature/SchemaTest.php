@@ -137,3 +137,14 @@ it('refuses to remove a trigger it cannot have installed', function (): void {
     expect(fn () => AppendOnlyTrigger::remove('audit_log_entries', 'exotic'))
         ->toThrow(RuntimeException::class, 'sqlsrv');
 });
+
+it('leaves no table behind when the trigger cannot be installed, so the migration can run again', function (): void {
+    config()->set('audit-log.tables.entries', 'audit-log');
+    $migration = require __DIR__.'/../../database/migrations/create_audit_log_entries_table.php';
+
+    expect(fn () => $migration->up())->toThrow(RuntimeException::class, 'not a safe table identifier')
+        ->and(Schema::hasTable('audit-log'))->toBeFalse()
+        ->and(fn () => $migration->up())->toThrow(RuntimeException::class, 'not a safe table identifier');
+
+    config()->set('audit-log.tables.entries', 'audit_log_entries');
+});
