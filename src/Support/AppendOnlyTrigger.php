@@ -15,8 +15,8 @@ final class AppendOnlyTrigger
 
     public static function install(string $table, ?string $connection = null): void
     {
-        self::assertSafeIdentifier($table);
         $connection ??= self::defaultConnection();
+        $table = self::prefixed($table, $connection);
         $driver = DB::connection($connection)->getDriverName();
 
         match ($driver) {
@@ -29,8 +29,8 @@ final class AppendOnlyTrigger
 
     public static function remove(string $table, ?string $connection = null): void
     {
-        self::assertSafeIdentifier($table);
         $connection ??= self::defaultConnection();
+        $table = self::prefixed($table, $connection);
         $driver = DB::connection($connection)->getDriverName();
 
         match ($driver) {
@@ -51,8 +51,8 @@ final class AppendOnlyTrigger
      */
     public static function whilePruning(string $table, callable $callback, ?string $connection = null): mixed
     {
-        self::assertSafeIdentifier($table);
         $connection ??= self::defaultConnection();
+        $table = self::prefixed($table, $connection);
         $driver = DB::connection($connection)->getDriverName();
 
         return match ($driver) {
@@ -130,6 +130,14 @@ final class AppendOnlyTrigger
     private static function unsupported(string $driver): RuntimeException
     {
         return new RuntimeException("The audit log requires an append-only trigger, which driver [{$driver}] does not support. Supported drivers: pgsql, mysql, mariadb, sqlite.");
+    }
+
+    private static function prefixed(string $table, ?string $connection): string
+    {
+        $table = DB::connection($connection)->getTablePrefix().$table;
+        self::assertSafeIdentifier($table);
+
+        return $table;
     }
 
     private static function assertSafeIdentifier(string $table): void
