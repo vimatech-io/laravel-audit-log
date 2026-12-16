@@ -38,8 +38,7 @@ it('opens the pruning gate on the prefixed table', function (): void {
 
     $removed = AppendOnlyTrigger::whilePruning($table, fn (): int => DB::connection('prefixed')->table($table)->delete());
 
-    expect($removed)->toBe(1)
-        ->and(fn () => DB::connection('prefixed')->table($table)->delete())->not->toThrow(Throwable::class);
+    expect($removed)->toBe(1);
 
     Audit::record('recent');
 

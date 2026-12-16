@@ -46,20 +46,20 @@ it('deletes through the pruning connection, and records the prune through the en
 
     app()->instance(RetentionPolicy::class, KeepFor::days(30));
 
-    $deletes = [];
-    Event::listen(function (QueryExecuted $query) use (&$deletes): void {
-        if (str_starts_with(strtolower(ltrim($query->sql)), 'delete')) {
-            $deletes[] = $query->connectionName;
+    $entriesConnection = config('audit-log.connection') ?? 'testing';
+    $writes = ['delete' => [], 'insert' => []];
+    Event::listen(function (QueryExecuted $query) use (&$writes): void {
+        $statement = strtolower(strtok(ltrim($query->sql), ' '));
+
+        if (isset($writes[$statement])) {
+            $writes[$statement][] = $query->connectionName;
         }
     });
 
     $this->artisan('audit-log:prune')->assertSuccessful();
 
-    $pruned = AuditEntry::query()->forAction('audit_log.pruned')->sole();
-
-    expect($deletes)->toBe(['pruner'])
+    expect($writes)->toBe(['delete' => ['pruner'], 'insert' => [$entriesConnection]])
         ->and(AuditEntry::query()->forAction('ancient')->count())->toBe(0)
         ->and(AuditEntry::query()->forAction('recent')->count())->toBe(1)
-        ->and($pruned->getConnectionName())->toBe(config('audit-log.connection') ?? 'testing')
-        ->and($pruned->metadata['removed'])->toBe(1);
+        ->and(AuditEntry::query()->forAction('audit_log.pruned')->sole()->metadata['removed'])->toBe(1);
 });
