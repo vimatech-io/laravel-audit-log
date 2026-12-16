@@ -7,12 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `audit-log.pruning_connection`: the connection `audit-log:prune` reads and deletes through. Null, the default, keeps the previous behaviour of using `audit-log.connection`. It lets the application's account hold `INSERT` and `SELECT` only, while a separate account holds `DELETE` for retention. The `audit_log.pruned` entry is still written through `audit-log.connection`.
+
 ### Changed
 
 - `composer.json`: the package `homepage` now points to `https://vimatech.io/open-source/`, and the author entry carries a `homepage` (`https://adelzemzemi.com/`). Packagist metadata only, no code change.
 
 ### Fixed
 
+- README: the retention section said the delete path opens "for the pruning database session alone". The trigger only checks a session setting that any session can set itself (`SET audit_log.pruning = 'on'` on PostgreSQL, `SET @audit_log_pruning = 'on'` on MySQL and MariaDB), so it guards against accidental deletes, not deliberate ones. The README now says so, and names the `DELETE` privilege as the actual control. Its advice to give the application an account that can only insert and select also contradicted `audit-log:prune`, which needed `DELETE` on that same connection until `audit-log.pruning_connection` existed.
 - PostgreSQL: `AppendOnlyTrigger::whilePruning()` called inside a transaction the caller had already opened left the delete gate open until that outer transaction ended, because `SET LOCAL` outlives the savepoint it runs in. The gate now closes when the callback returns. A callback that swallows a failed statement, leaving the PostgreSQL transaction aborted, now makes `whilePruning()` raise instead of returning as if its work had been kept.
 - The migration now works on a connection with a table `prefix`. `AppendOnlyTrigger` targeted the bare table name while the schema builder created the prefixed one, so the migration failed on every driver after the table was created. `install()`, `remove()` and `whilePruning()` still take the unprefixed name and apply the connection's prefix themselves.
 - The `Auditable` trait now honours `$visible`. A model that allowlists its serializable attributes with `$visible` had every other attribute written to `before` and `after`, phone numbers and tokens included. **What is logged changes for such models**: from this version, only the attributes listed in `$visible` are recorded, minus `$hidden`, `$auditExclude` and `audit-log.always_exclude`, and an update that touches only attributes outside the list records nothing. Models without `$visible` are unaffected. Entries already written are not modified.

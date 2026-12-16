@@ -183,7 +183,15 @@ What remains reachable, per engine:
 
 The two holes in bold are properties of the engine, not choices. On MySQL, `TRUNCATE` needs the `DROP` privilege: withhold it from the application account. On SQLite, `REPLACE` skips delete triggers unless recursive triggers are enabled on the connection, which Laravel does not do for you.
 
-Whatever the engine, an account that can drop the table or the trigger can defeat the log. Give the application an account that can insert and select, and nothing more, on a dedicated connection with `audit-log.connection`.
+Whatever the engine, an account that can drop the table or the trigger can defeat the log, and so can an account that may `DELETE` from it (see Retention below). Give the application an account that can insert and select, and nothing more, on a dedicated connection with `audit-log.connection`, and give `audit-log:prune` its own account through `audit-log.pruning_connection`:
+
+```php
+// config/audit-log.php
+'connection' => 'audit',              // INSERT, SELECT on the entries table
+'pruning_connection' => 'audit_prune', // SELECT, DELETE, used by audit-log:prune alone
+```
+
+On PostgreSQL the application account also needs `USAGE` on the table's id sequence. SQLite has no accounts, so there a separate pruning connection separates nothing.
 
 ### Transactions
 
@@ -217,7 +225,9 @@ php artisan audit-log:prune --chunk=500   # entries per statement, 1000 by defau
 
 Deleting is the one operation the log allows, and it leaves its own trace: a successful prune records an `audit_log.pruned` entry carrying the policy, the range and the number of entries removed. A retention pass and an attempt to erase evidence are otherwise indistinguishable.
 
-The delete path opens for the pruning database session alone, never for the server: PostgreSQL gates the trigger on a `SET LOCAL` setting, MySQL on a session variable. Neither survives the connection, so a killed process leaves nothing open and a concurrent connection is refused throughout. SQLite has no session state a trigger can read, so there the trigger is dropped and recreated inside a transaction: DDL is transactional on SQLite, so a crash rolls back to a protected table, and the write lock keeps every other connection out meanwhile.
+The delete path opens for the pruning database session alone, never for the server: PostgreSQL gates the trigger on a `SET LOCAL` setting, MySQL and MariaDB on a session variable. Neither survives the connection, so a killed process leaves nothing open and a concurrent connection is refused throughout. SQLite has no session state a trigger can read, so there the trigger is dropped and recreated inside a transaction: DDL is transactional on SQLite, so a crash rolls back to a protected table, and the write lock keeps every other connection out meanwhile.
+
+That gate protects against accidents: a stray `DELETE`, an ORM call, a script that forgot what table it was on. It does not stop a session that chooses to open it. Any session can run `SET audit_log.pruning = 'on'` on PostgreSQL or `SET @audit_log_pruning = 'on'` on MySQL and MariaDB, then delete entries without leaving an `audit_log.pruned` entry. What stops that is the `DELETE` privilege: an account that does not hold it is refused whatever the setting says. Keep `DELETE` on the account behind `audit-log.pruning_connection`, and treat its credentials as able to erase the log.
 
 ## Events
 
@@ -250,6 +260,11 @@ return [
     // Database connection holding the entries table. Null means the default
     // connection. The migration and the append-only triggers follow this value.
     'connection' => null,
+
+    // Database connection `audit-log:prune` deletes through. Null means the
+    // connection above. Point it at an account allowed to DELETE on the entries
+    // table, and leave the application's own account with INSERT and SELECT.
+    'pruning_connection' => null,
 
     // Refuse to record an entry when no tenant could be resolved, from the argument,
     // from the subject's ProvidesAuditTenant, or from AuditContext. Off by default:

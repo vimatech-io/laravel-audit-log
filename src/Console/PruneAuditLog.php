@@ -115,7 +115,7 @@ final class PruneAuditLog extends Command
     private function connection(): ?string
     {
         /** @var string|null $connection */
-        $connection = config('audit-log.connection');
+        $connection = config('audit-log.pruning_connection') ?? config('audit-log.connection');
 
         return $connection;
     }

@@ -21,6 +21,13 @@ return [
     'connection' => null,
 
     /*
+     * Database connection `audit-log:prune` deletes through. Null means the
+     * connection above. Point it at an account allowed to DELETE on the entries
+     * table, and leave the application's own account with INSERT and SELECT.
+     */
+    'pruning_connection' => null,
+
+    /*
      * Refuse to record an entry when no tenant could be resolved, from the argument,
      * from the subject's ProvidesAuditTenant, or from AuditContext. Off by default:
      * a null tenant is a faithful record of an action that had none, and not every
