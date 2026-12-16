@@ -39,14 +39,11 @@ final class AuditLogServiceProvider extends ServiceProvider
 
     public function boot(Dispatcher $events): void
     {
-        $events->listen(
-            [CommandStarting::class, ScheduledTaskStarting::class],
-            fn () => $this->app->make(AuditContext::class)->suspend(),
-        );
-        $events->listen(
-            [CommandFinished::class, ScheduledTaskFinished::class, ScheduledTaskFailed::class],
-            fn () => $this->app->make(AuditContext::class)->resume(),
-        );
+        $events->listen(CommandStarting::class, fn (CommandStarting $event) => $this->context()->suspendFor($event->input));
+        $events->listen(CommandFinished::class, fn (CommandFinished $event) => $this->context()->resumeFor($event->input));
+        $events->listen(ScheduledTaskStarting::class, fn (ScheduledTaskStarting $event) => $this->context()->suspendFor($event->task));
+        $events->listen(ScheduledTaskFinished::class, fn (ScheduledTaskFinished $event) => $this->context()->resumeFor($event->task));
+        $events->listen(ScheduledTaskFailed::class, fn (ScheduledTaskFailed $event) => $this->context()->resumeFor($event->task));
 
         if (! $this->app->runningInConsole()) {
             return;
@@ -63,5 +60,10 @@ final class AuditLogServiceProvider extends ServiceProvider
         ], 'audit-log-migrations');
 
         $this->commands([PruneAuditLog::class]);
+    }
+
+    private function context(): AuditContext
+    {
+        return $this->app->make(AuditContext::class);
     }
 }

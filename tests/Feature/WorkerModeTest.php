@@ -204,3 +204,37 @@ it('shares the context with a sub-command run through $this->call()', function (
 
     expect(AuditEntry::query()->forAction('command.sub')->sole()->reason)->toBe('Parent command');
 });
+
+it('gives the caller its context back after schedule:run, even when a foreground task exits non-zero', function (): void {
+    $workspace = Workspace::create(['name' => 'Caller tenant']);
+    $schedule = app(Schedule::class);
+    $schedule->exec('false')->everyMinute();
+    $schedule->call(fn () => null)->everyMinute();
+
+    app(AuditContext::class)->inTenant($workspace)->because('Caller');
+
+    Artisan::call('schedule:run');
+
+    $after = Audit::record('caller.after');
+
+    expect($after->reason)->toBe('Caller')
+        ->and($after->tenant->is($workspace))->toBeTrue();
+});
+
+it('refuses to resume an outer command while an inner one is still suspended', function (): void {
+    $context = app(AuditContext::class);
+    $outer = new stdClass;
+    $inner = new stdClass;
+
+    $context->because('Caller');
+    $context->suspendFor($outer);
+    $context->suspendFor($inner);
+
+    expect(fn () => $context->resumeFor($outer))->toThrow(LogicException::class, 'out of order');
+
+    $context->resumeFor($inner);
+    $context->resumeFor($inner);
+    $context->resumeFor($outer);
+
+    expect($context->reason())->toBe('Caller');
+});

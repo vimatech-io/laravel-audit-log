@@ -6,6 +6,7 @@ namespace Vimatech\AuditLog;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use LogicException;
 use WeakReference;
 
 final class AuditContext
@@ -29,7 +30,7 @@ final class AuditContext
     /** @var WeakReference<Request>|null */
     private ?WeakReference $request = null;
 
-    /** @var list<self> */
+    /** @var list<array{0: object, 1: self}> */
     private array $suspended = [];
 
     public function inTenant(?Model $tenant): self
@@ -121,24 +122,40 @@ final class AuditContext
         return $this->userAgent;
     }
 
-    public function suspend(): void
+    /**
+     * @internal Called around each console command and scheduled task, with the
+     *           object identifying it, so each one starts from an empty context.
+     */
+    public function suspendFor(object $scope): void
     {
         $saved = clone $this;
         $saved->suspended = [];
-        $this->suspended[] = $saved;
+        $this->suspended[] = [$scope, $saved];
 
         $this->flush();
     }
 
-    public function resume(): void
+    /**
+     * @internal Laravel 13 reports a failed foreground task as finished, then as
+     *           failed: the second call finds its scope already resumed and does
+     *           nothing.
+     */
+    public function resumeFor(object $scope): void
     {
-        $saved = array_pop($this->suspended);
+        $frame = end($this->suspended);
 
-        $this->flush();
+        if ($frame === false || $frame[0] !== $scope) {
+            foreach ($this->suspended as [$suspended]) {
+                if ($suspended === $scope) {
+                    throw new LogicException('The audit context was resumed out of order: an inner command or task never reported its end.');
+                }
+            }
 
-        if ($saved === null) {
             return;
         }
+
+        array_pop($this->suspended);
+        $saved = $frame[1];
 
         $this->tenant = $saved->tenant;
         $this->actor = $saved->actor;
