@@ -15,8 +15,6 @@ use Vimatech\AuditLog\Models\AuditEntry;
 
 final class SetAuditContext
 {
-    public const USER_AGENT_LENGTH = 1024;
-
     public function __construct(
         private readonly AuditContext $context,
         private readonly AuthFactory $auth,
@@ -32,7 +30,7 @@ final class SetAuditContext
             ->fromRequest(
                 requestId: $this->requestId($request),
                 ip: config('audit-log.capture.ip', true) ? $request->ip() : null,
-                userAgent: config('audit-log.capture.user_agent', true) ? $this->fromClient($request->userAgent(), self::USER_AGENT_LENGTH) : null,
+                userAgent: config('audit-log.capture.user_agent', true) ? $this->fromClient($request->userAgent(), AuditEntry::USER_AGENT_LENGTH) : null,
             );
 
         return $next($request);

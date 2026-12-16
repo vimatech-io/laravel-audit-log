@@ -105,5 +105,5 @@ it('cuts the client headers to a fixed length instead of failing the request', f
     $entry = AuditEntry::query()->sole();
 
     expect($entry->request_id)->toBe(str_repeat('é', AuditEntry::REQUEST_ID_LENGTH))
-        ->and(mb_strlen((string) $entry->user_agent))->toBe(SetAuditContext::USER_AGENT_LENGTH);
+        ->and(mb_strlen((string) $entry->user_agent))->toBe(AuditEntry::USER_AGENT_LENGTH);
 });
