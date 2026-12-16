@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- README: the transactions section now states what happens when the entry cannot be written: the exception always reaches the caller, a business write in the same transaction is rolled back with it, on either connection, and a business write made outside a transaction is kept unaudited. Tests cover each case.
 - A value that is not valid UTF-8 in `before`, `after` or the metadata, such as a binary attribute of an `Auditable` model, is now recorded as `{"binary": {"bytes": …, "sha256": …}}`. It used to make the entry fail to encode (`JsonEncodingException`) after the business row was written, so the change went unaudited. A binary value read back from PostgreSQL, which arrives as a stream, is read for that purpose and rewound.
 - `audit-log:prune` records its `audit_log.pruned` entry even when it fails partway. Each chunk commits on its own, and the entry used to be written only once every chunk had succeeded: a prune failing midway removed entries and left no trace of it. The entry now carries a `completed` flag, `false` when the command failed, and the command still fails afterwards.
 - `audit-log:prune --chunk` accepts a size above the engines' bound-parameter limits. It bound one id per entry in the delete, so a chunk above 32766 failed on SQLite and above 65535 on PostgreSQL, MySQL and MariaDB. It now deletes up to the last id of the chunk.

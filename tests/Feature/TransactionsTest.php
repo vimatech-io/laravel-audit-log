@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Event;
 use Vimatech\AuditLog\Events\AuditEntryRecorded;
 use Vimatech\AuditLog\Facades\Audit;
 use Vimatech\AuditLog\Models\AuditEntry;
+use Vimatech\AuditLog\Tests\Fixtures\Document;
 
 function listenForRecordedEntries(): ArrayObject
 {
@@ -129,4 +130,39 @@ it('keeps an entry on a dedicated connection when the business transaction rolls
     }
 
     expect(DB::connection('audit')->table((new AuditEntry)->getTable())->pluck('action')->all())->toBe(['invoice.sent']);
+});
+
+function failAuditInserts(?string $connection = null): void
+{
+    $table = (new AuditEntry)->getTable();
+
+    DB::connection($connection)->beforeExecuting(function (string $query) use ($table): void {
+        if (str_starts_with(strtolower(ltrim($query)), 'insert') && str_contains($query, $table)) {
+            throw new RuntimeException('audit write failed');
+        }
+    });
+}
+
+it('raises when the entry cannot be written, and keeps a business write made outside a transaction', function (): void {
+    failAuditInserts();
+
+    expect(fn () => Document::create(['title' => 'Contract']))->toThrow(RuntimeException::class, 'audit write failed')
+        ->and(Document::query()->count())->toBe(1)
+        ->and(AuditEntry::query()->count())->toBe(0);
+});
+
+it('rolls the business write back with the entry when both share a transaction', function (): void {
+    failAuditInserts();
+
+    expect(fn () => DB::transaction(fn () => Document::create(['title' => 'Contract'])))->toThrow(RuntimeException::class, 'audit write failed')
+        ->and(Document::query()->count())->toBe(0);
+});
+
+it('rolls the business transaction back when the entry fails on a dedicated connection', function (): void {
+    useDedicatedConnection();
+    failAuditInserts('audit');
+
+    expect(fn () => DB::transaction(fn () => Document::create(['title' => 'Contract'])))->toThrow(RuntimeException::class, 'audit write failed')
+        ->and(Document::query()->count())->toBe(0)
+        ->and(AuditEntry::query()->count())->toBe(0);
 });

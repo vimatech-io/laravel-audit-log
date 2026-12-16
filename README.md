@@ -203,6 +203,8 @@ A dedicated connection changes more than privileges: it changes what a rollback 
 
 Neither behavior is wrong, but they are not interchangeable. Choose the default connection when the log must agree with the data, and the dedicated connection when the log must survive whatever happens to the business transaction. The test suite covers both: `Audit::record()` inside a `DB::transaction()` that then throws leaves no entry on the default connection, and leaves the entry in place on a dedicated connection. The same holds for `AuditEntryRecorded` (see Events).
 
+When the entry cannot be written, the package never swallows the failure: the exception reaches the caller, whatever the connection. What happens to the business write depends only on whether it shares a transaction with the entry. Inside a `DB::transaction()`, the exception rolls it back, on the default connection and on a dedicated one alike, so neither the change nor its entry exist. Outside a transaction, the business row was already committed when the `Auditable` event fired: the change stays, unaudited, and the request fails. Wrap the writes you need audited in a transaction if a change without its entry is not acceptable.
+
 ## Retention
 
 The default policy keeps everything. `KeepFor` removes entries past an age:
