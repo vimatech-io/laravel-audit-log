@@ -14,13 +14,11 @@ trait Auditable
 {
     public static function bootAuditable(): void
     {
-        static::created(function (Model $model): void {
-            /** @var Model&Auditable $model */
+        static::created(function (self $model): void {
             $model->recordAudit('created', [], $model->auditableAttributes($model->getAttributes()));
         });
 
-        static::updated(function (Model $model): void {
-            /** @var Model&Auditable $model */
+        static::updated(function (self $model): void {
             $after = $model->auditableAttributes($model->getChanges());
 
             if ($after === []) {
@@ -32,8 +30,7 @@ trait Auditable
             $model->recordAudit('updated', $before, $after);
         });
 
-        static::deleted(function (Model $model): void {
-            /** @var Model&Auditable $model */
+        static::deleted(function (self $model): void {
             if ($model->isBeingForceDeleted()) {
                 return;
             }
@@ -45,13 +42,11 @@ trait Auditable
             return;
         }
 
-        static::restored(function (Model $model): void {
-            /** @var Model&Auditable $model */
+        static::registerModelEvent('restored', function (self $model): void {
             $model->recordAudit('restored', [], $model->auditableAttributes($model->getAttributes()));
         });
 
-        static::forceDeleted(function (Model $model): void {
-            /** @var Model&Auditable $model */
+        static::registerModelEvent('forceDeleted', function (self $model): void {
             $model->recordAudit('force_deleted', $model->auditableAttributes($model->getAttributes()), []);
         });
     }

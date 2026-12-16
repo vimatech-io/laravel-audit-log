@@ -20,6 +20,7 @@ final class Lease extends Model implements ProvidesAuditTenant
     /** @var array<int, string> */
     protected array $auditExclude = ['workspace_id'];
 
+    /** @return BelongsTo<Workspace, $this> */
     public function workspace(): BelongsTo
     {
         return $this->belongsTo(Workspace::class);
