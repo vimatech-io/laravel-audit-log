@@ -148,7 +148,13 @@ final class AuditRecorder
         $transaction = $transactions->callbackApplicableTransactions()
             ->last(fn (DatabaseTransactionRecord $transaction): bool => $transaction->connection === $record->getConnection()->getName());
 
-        $transaction === null ? $announce() : $transaction->addCallback($announce);
+        if ($transaction === null) {
+            $announce();
+
+            return;
+        }
+
+        $transaction->addCallback($announce);
     }
 
     private function tenantIsRequired(): bool

@@ -15,9 +15,7 @@ final class AppendOnlyTrigger
 
     public static function install(string $table, ?string $connection = null): void
     {
-        $connection ??= self::defaultConnection();
-        $table = self::prefixed($table, $connection);
-        $driver = DB::connection($connection)->getDriverName();
+        [$table, $connection, $driver] = self::resolve($table, $connection);
 
         match ($driver) {
             'pgsql' => self::installPostgres($table, $connection),
@@ -29,9 +27,7 @@ final class AppendOnlyTrigger
 
     public static function remove(string $table, ?string $connection = null): void
     {
-        $connection ??= self::defaultConnection();
-        $table = self::prefixed($table, $connection);
-        $driver = DB::connection($connection)->getDriverName();
+        [$table, $connection, $driver] = self::resolve($table, $connection);
 
         match ($driver) {
             'pgsql' => self::removePostgres($table, $connection),
@@ -51,9 +47,7 @@ final class AppendOnlyTrigger
      */
     public static function whilePruning(string $table, callable $callback, ?string $connection = null): mixed
     {
-        $connection ??= self::defaultConnection();
-        $table = self::prefixed($table, $connection);
-        $driver = DB::connection($connection)->getDriverName();
+        [$table, $connection, $driver] = self::resolve($table, $connection);
 
         return match ($driver) {
             'pgsql' => self::pruningPostgres($callback, $connection),
@@ -139,12 +133,16 @@ final class AppendOnlyTrigger
         return new RuntimeException("The audit log requires an append-only trigger, which driver [{$driver}] does not support. Supported drivers: pgsql, mysql, mariadb, sqlite.");
     }
 
-    private static function prefixed(string $table, ?string $connection): string
+    /** @return array{0: string, 1: string|null, 2: string} */
+    private static function resolve(string $table, ?string $connection): array
     {
-        $table = DB::connection($connection)->getTablePrefix().$table;
+        $connection ??= self::defaultConnection();
+        $database = DB::connection($connection);
+        $table = $database->getTablePrefix().$table;
+
         self::assertSafeIdentifier($table);
 
-        return $table;
+        return [$table, $connection, $database->getDriverName()];
     }
 
     private static function assertSafeIdentifier(string $table): void
