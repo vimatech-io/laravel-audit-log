@@ -124,3 +124,12 @@ it('keeps the plaintext of an encrypted attribute out of the log', function (): 
         ->and(Crypt::decryptString($entry->before['access_code']))->toBe('first-code')
         ->and(Crypt::decryptString($entry->after['access_code']))->toBe('second-code');
 });
+
+it('records nothing for a mass update or delete through the query builder', function (): void {
+    $lease = Lease::create(['workspace_id' => $this->workspace->id, 'rent_minor' => 120000, 'tenant_name' => 'Jane']);
+
+    Lease::query()->whereKey($lease->id)->update(['rent_minor' => 999999]);
+    Lease::query()->whereKey($lease->id)->delete();
+
+    expect(AuditEntry::query()->forSubject($lease)->pluck('action')->all())->toBe(['lease.created']);
+});

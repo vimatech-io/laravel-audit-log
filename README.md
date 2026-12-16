@@ -144,6 +144,8 @@ final class Lease extends Model implements ProvidesAuditTenant
 
 Values are recorded as stored in the database (raw attributes, before casting).
 
+Only writes made through a model instance are recorded, because they are the only ones that fire model events. A mass write on the query builder, `Lease::query()->where(...)->update([...])` or `->delete()`, and `insert()`, `upsert()`, `increment()` or a raw statement, change the table without a single entry. Load the models and save or delete them one by one, or record the mass operation yourself with `Audit::record()`.
+
 ## Reading
 
 ```php
