@@ -15,6 +15,8 @@ use Vimatech\AuditLog\Models\AuditEntry;
 
 final class SetAuditContext
 {
+    public const USER_AGENT_LENGTH = 1024;
+
     public function __construct(
         private readonly AuditContext $context,
         private readonly AuthFactory $auth,
@@ -30,7 +32,7 @@ final class SetAuditContext
             ->fromRequest(
                 requestId: $this->requestId($request),
                 ip: config('audit-log.capture.ip', true) ? $request->ip() : null,
-                userAgent: config('audit-log.capture.user_agent', true) ? $request->userAgent() : null,
+                userAgent: config('audit-log.capture.user_agent', true) ? $this->fromClient($request->userAgent(), self::USER_AGENT_LENGTH) : null,
             );
 
         return $next($request);
@@ -39,14 +41,17 @@ final class SetAuditContext
     private function requestId(Request $request): string
     {
         $header = config('audit-log.trust_request_id_header', true)
-            ? trim((string) $request->header('X-Request-Id', ''))
-            : '';
+            ? $this->fromClient($request->header('X-Request-Id'), AuditEntry::REQUEST_ID_LENGTH)
+            : null;
 
-        if ($header === '') {
-            return (string) Str::uuid();
-        }
+        return $header ?? (string) Str::uuid();
+    }
 
-        return Str::limit($header, AuditEntry::REQUEST_ID_LENGTH, '');
+    private function fromClient(?string $value, int $length): ?string
+    {
+        $value = trim((string) preg_replace('/\p{Cc}/u', '', mb_scrub((string) $value, 'UTF-8')));
+
+        return $value === '' ? null : mb_substr($value, 0, $length);
     }
 
     /** @return array{0: Model|null, 1: string|null} */

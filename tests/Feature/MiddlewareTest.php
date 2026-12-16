@@ -71,3 +71,36 @@ it('ignores the client X-Request-Id when the header is not trusted', function ()
 
     expect(AuditEntry::query()->sole()->request_id)->toBeUuid();
 });
+
+it('records a request whose client headers carry invalid UTF-8 or control characters', function (array $server): void {
+    Route::middleware(SetAuditContext::class)->get('/probe', fn () => Audit::record('probe')->id);
+
+    $this->call('GET', '/probe', server: $server)->assertOk();
+
+    $entry = AuditEntry::query()->sole();
+
+    foreach ([$entry->request_id, $entry->user_agent] as $value) {
+        expect(mb_check_encoding((string) $value, 'UTF-8'))->toBeTrue()
+            ->and(preg_match('/\p{Cc}/u', (string) $value))->toBe(0);
+    }
+})->with([
+    'user agent with invalid UTF-8' => [['HTTP_USER_AGENT' => "Mozilla\xff\xfe"]],
+    'request id with invalid UTF-8' => [['HTTP_X_REQUEST_ID' => "abc\xff"]],
+    'request id with a NUL byte' => [['HTTP_X_REQUEST_ID' => "abc\0def"]],
+    'request id with terminal escapes' => [['HTTP_X_REQUEST_ID' => "\e[31mFAKE\e[0m other-request"]],
+    'user agent with terminal escapes' => [['HTTP_USER_AGENT' => "\e[2Jcurl/8.0"]],
+]);
+
+it('cuts the client headers to a fixed length instead of failing the request', function (): void {
+    Route::middleware(SetAuditContext::class)->get('/probe', fn () => Audit::record('probe')->id);
+
+    $this->call('GET', '/probe', server: [
+        'HTTP_X_REQUEST_ID' => str_repeat('é', 100),
+        'HTTP_USER_AGENT' => str_repeat('u', 5000),
+    ])->assertOk();
+
+    $entry = AuditEntry::query()->sole();
+
+    expect($entry->request_id)->toBe(str_repeat('é', AuditEntry::REQUEST_ID_LENGTH))
+        ->and(mb_strlen((string) $entry->user_agent))->toBe(SetAuditContext::USER_AGENT_LENGTH);
+});
