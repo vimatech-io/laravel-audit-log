@@ -38,7 +38,9 @@ final class SetAuditContext
 
     private function requestId(Request $request): string
     {
-        $header = trim((string) $request->header('X-Request-Id', ''));
+        $header = config('audit-log.trust_request_id_header', true)
+            ? trim((string) $request->header('X-Request-Id', ''))
+            : '';
 
         if ($header === '') {
             return (string) Str::uuid();

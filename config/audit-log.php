@@ -43,6 +43,14 @@ return [
     'guards' => null,
 
     /*
+     * Use the X-Request-Id header as the entry's request id. The client can send
+     * any value, including another request's id. Keep it on only when a proxy you
+     * control sets or overwrites that header; turn it off to generate a fresh id
+     * for every request.
+     */
+    'trust_request_id_header' => true,
+
+    /*
      * Request metadata captured with each entry.
      */
     'capture' => [

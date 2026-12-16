@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `audit-log.trust_request_id_header`: set it to `false` to stop `SetAuditContext` from taking the request id from the client's `X-Request-Id` header, and generate a UUID for every request instead. The default, `true`, keeps the current behaviour. A client can send any value in that header, including the id of someone else's request, so leave it on only behind a proxy that sets or overwrites it.
 - `audit-log.pruning_connection`: the connection `audit-log:prune` reads and deletes through. Null, the default, keeps the previous behaviour of using `audit-log.connection`. It lets the application's account hold `INSERT` and `SELECT` only, while a separate account holds `DELETE` for retention. The `audit_log.pruned` entry is still written through `audit-log.connection`.
 
 ### Changed

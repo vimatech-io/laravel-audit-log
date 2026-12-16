@@ -91,7 +91,7 @@ Audit::action('quota.overridden')
 Audit::record('workspace.suspended', $workspace, reason: 'Chargeback');
 ```
 
-The middleware fills the actor, the actor guard, the request id, the ip and the user agent on the request-scoped `AuditContext`. The tenant, the impersonator and the reason are never resolved for you, because only your application knows where they come from: set them yourself, in your tenancy and impersonation layers, and set the whole context by hand in jobs and commands.
+The middleware fills the actor, the actor guard, the request id, the ip and the user agent on the request-scoped `AuditContext`. The request id is the incoming `X-Request-Id` header when there is one, as sent: a client can put any value there, another request's id included, so an entry's `request_id` proves nothing unless a proxy you control sets that header. Set `audit-log.trust_request_id_header` to `false` to ignore it and generate a UUID for every request instead. The tenant, the impersonator and the reason are never resolved for you, because only your application knows where they come from: set them yourself, in your tenancy and impersonation layers, and set the whole context by hand in jobs and commands.
 
 ```php
 app(AuditContext::class)->inTenant($workspace)->actingAs($admin, 'admin')->because('Nightly reconciliation');
@@ -272,6 +272,12 @@ return [
     // application is multi-tenant. Turn it on to catch the call site that forgot,
     // and mark the genuinely tenant-less ones with ->withoutTenant().
     'require_tenant' => false,
+
+    // Use the X-Request-Id header as the entry's request id. The client can send
+    // any value, including another request's id. Keep it on only when a proxy you
+    // control sets or overwrites that header; turn it off to generate a fresh id
+    // for every request.
+    'trust_request_id_header' => true,
 
     // Guards inspected by the SetAuditContext middleware to resolve the acting user.
     // The first authenticated guard wins. Null means the default guard only.

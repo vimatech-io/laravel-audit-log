@@ -61,3 +61,13 @@ it('generates a request id when the header is blank', function (): void {
 
     expect(AuditEntry::query()->sole()->request_id)->toBeUuid();
 });
+
+it('ignores the client X-Request-Id when the header is not trusted', function (): void {
+    config()->set('audit-log.trust_request_id_header', false);
+
+    Route::middleware(SetAuditContext::class)->get('/probe', fn () => Audit::record('probe')->id);
+
+    $this->withHeaders(['X-Request-Id' => 'someone-elses-request'])->get('/probe')->assertOk();
+
+    expect(AuditEntry::query()->sole()->request_id)->toBeUuid();
+});
