@@ -99,6 +99,8 @@ app(AuditContext::class)->inTenant($workspace)->actingAs($admin, 'admin')->becau
 
 Your tenancy and impersonation layers may run before or after `SetAuditContext`: the middleware sets the actor and the request data, and keeps whatever the current request already put on the context. The context is cleared when the application terminates and between two queued jobs, so nothing carries over to the next request or the next job under Octane, FrankenPHP or a queue worker. If a runtime ever skipped that, the middleware still clears what a previous request left behind before filling the context. In that case only, anything set before the middleware in the new request is cleared with it, so prefer setting the tenant and the impersonator after `SetAuditContext` when you control the order.
 
+Commands and scheduled tasks get the same isolation inside one process. Each command, whether started by `php artisan` or by `Artisan::call()`, and each task that `schedule:run` runs in-process (a `$schedule->call()` closure, for example) starts from an empty context, and the caller's context is given back when it ends, even if it throws. Set the context inside the command or the task, not before calling it. A sub-command started with `$this->call()` from inside a command is part of that command and shares its context.
+
 ### Tenant resolution
 
 Three sources, in order: the tenant passed to the call, then the subject's own if it implements `ProvidesAuditTenant`, then the one on `AuditContext`.

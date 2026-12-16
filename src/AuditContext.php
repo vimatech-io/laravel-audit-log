@@ -29,6 +29,9 @@ final class AuditContext
     /** @var WeakReference<Request>|null */
     private ?WeakReference $request = null;
 
+    /** @var list<self> */
+    private array $suspended = [];
+
     public function inTenant(?Model $tenant): self
     {
         $this->tenant = $tenant;
@@ -116,6 +119,36 @@ final class AuditContext
     public function userAgent(): ?string
     {
         return $this->userAgent;
+    }
+
+    public function suspend(): void
+    {
+        $saved = clone $this;
+        $saved->suspended = [];
+        $this->suspended[] = $saved;
+
+        $this->flush();
+    }
+
+    public function resume(): void
+    {
+        $saved = array_pop($this->suspended);
+
+        $this->flush();
+
+        if ($saved === null) {
+            return;
+        }
+
+        $this->tenant = $saved->tenant;
+        $this->actor = $saved->actor;
+        $this->actorGuard = $saved->actorGuard;
+        $this->impersonator = $saved->impersonator;
+        $this->reason = $saved->reason;
+        $this->requestId = $saved->requestId;
+        $this->ip = $saved->ip;
+        $this->userAgent = $saved->userAgent;
+        $this->request = $saved->request;
     }
 
     public function flush(): void
