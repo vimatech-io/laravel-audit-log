@@ -67,17 +67,13 @@ final class AuditContext
         return $this;
     }
 
-    /**
-     * Clears what a previous request left behind, and only that: whatever the
-     * current request set before this call is kept.
-     */
-    public function enterRequest(Request $request): self
+    public function forgetPreviousRequest(Request $current): self
     {
-        if ($this->request !== null && $this->request->get() !== $request) {
+        if ($this->request !== null && $this->request->get() !== $current) {
             $this->flush();
         }
 
-        $this->request = WeakReference::create($request);
+        $this->request = WeakReference::create($current);
 
         return $this;
     }

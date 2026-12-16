@@ -25,7 +25,7 @@ final class SetAuditContext
         [$actor, $guard] = $this->resolveActor($request);
 
         $this->context
-            ->enterRequest($request)
+            ->forgetPreviousRequest($request)
             ->actingAs($actor, $guard)
             ->fromRequest(
                 requestId: $this->requestId($request),
