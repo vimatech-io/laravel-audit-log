@@ -56,11 +56,9 @@ final class PruneAuditLog extends Command
             return self::SUCCESS;
         }
 
-        $removed = 0;
+        [$removed, $failure] = $this->deleteInChunks($cutoff, $chunk);
 
-        try {
-            $this->deleteInChunks($cutoff, $chunk, $removed);
-        } catch (Throwable $failure) {
+        if ($failure !== null) {
             try {
                 $this->recordPrune($recorder, $policy, $oldest, $cutoff, $removed, completed: false);
             } catch (Throwable $unrecorded) {
@@ -91,23 +89,30 @@ final class PruneAuditLog extends Command
             ->record();
     }
 
-    private function deleteInChunks(DateTimeInterface $cutoff, int $chunk, int &$removed): void
+    /** @return array{0: int, 1: Throwable|null} The entries removed, and what stopped the prune early. */
+    private function deleteInChunks(DateTimeInterface $cutoff, int $chunk): array
     {
-        while (true) {
-            // A bound id per row would hit the engines' placeholder limit (65535 on
-            // PostgreSQL and MySQL, 32766 on SQLite) on a large chunk.
-            $last = $this->expired($cutoff)->orderBy('id')->offset($chunk - 1)->limit(1)->value('id')
-                ?? $this->expired($cutoff)->max('id');
+        $removed = 0;
 
-            if ($last === null) {
-                return;
+        try {
+            while (true) {
+                // A bound id per row would hit the engines' placeholder limit (65535 on
+                // PostgreSQL and MySQL, 32766 on SQLite) on a large chunk.
+                $last = $this->expired($cutoff)->orderBy('id')->offset($chunk - 1)->limit(1)->value('id')
+                    ?? $this->expired($cutoff)->max('id');
+
+                if ($last === null) {
+                    return [$removed, null];
+                }
+
+                $removed += AppendOnlyTrigger::whilePruning(
+                    $this->entriesTable(),
+                    fn (): int => $this->expired($cutoff)->where('id', '<=', $last)->delete(),
+                    $this->connection(),
+                );
             }
-
-            $removed += AppendOnlyTrigger::whilePruning(
-                $this->entriesTable(),
-                fn (): int => $this->expired($cutoff)->where('id', '<=', $last)->delete(),
-                $this->connection(),
-            );
+        } catch (Throwable $failure) {
+            return [$removed, $failure];
         }
     }
 

@@ -173,3 +173,18 @@ it('accepts a chunk larger than a database accepts bound parameters', function (
     expect(AuditEntry::query()->forAction('ancient')->count())->toBe(0)
         ->and(AuditEntry::query()->forAction('audit_log.pruned')->sole()->metadata['removed'])->toBe(67000);
 });
+
+it('records a prune whose first chunk fails as having removed nothing', function (): void {
+    recordAt('2020-01-01 10:00:00', 'ancient');
+    keepFor(30);
+
+    $table = (new AuditEntry)->getTable();
+    DB::connection()->beforeExecuting(function (string $query) use ($table): void {
+        if (str_starts_with(strtolower(ltrim($query)), 'delete') && str_contains($query, $table)) {
+            throw new RuntimeException('connection lost');
+        }
+    });
+
+    expect(fn () => Artisan::call('audit-log:prune'))->toThrow(RuntimeException::class, 'connection lost')
+        ->and(AuditEntry::query()->forAction('audit_log.pruned')->sole()->metadata)->toMatchArray(['removed' => 0, 'completed' => false]);
+});
