@@ -71,22 +71,20 @@ jobs:
         run: composer analyse
 
   # This package installs an append-only trigger with SQL specific to each
-  # engine (src/Support/AppendOnlyTrigger.php); the eight other packages in
-  # the canon ship no engine-specific SQL and have no equivalent job. Run
-  # once per engine on the newest supported PHP/Laravel/Pest combination:
-  # the trigger SQL itself doesn't change across Laravel versions, so the
-  # `tests` matrix above already covers that axis.
+  # engine (src/Support/AppendOnlyTrigger.php); the other packages ship no
+  # engine-specific SQL. Each engine job runs once, on the newest supported
+  # combination, as an application account rather than a superuser: the
+  # trigger SQL does not change across Laravel versions, the privileges do
+  # change what it is allowed to do.
   postgres-append-only:
     runs-on: ubuntu-latest
     name: Append-only trigger on PostgreSQL
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
-          POSTGRES_USER: audit_log
-          POSTGRES_PASSWORD: audit_log
-          POSTGRES_DB: audit_log
+          POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
         options: >-
@@ -101,7 +99,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_pgsql, openssl
           coverage: none
 
@@ -109,6 +107,12 @@ jobs:
         run: |
           composer require "laravel/framework:13.*" "orchestra/testbench:11.*" "pestphp/pest:^4.0" --no-interaction --no-update --dev
           composer update --prefer-stable --no-interaction
+
+      - name: Create a non-superuser role that owns the database
+        run: >-
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -v ON_ERROR_STOP=1
+          -c "CREATE ROLE audit_log LOGIN PASSWORD 'audit_log' NOSUPERUSER NOCREATEDB NOCREATEROLE"
+          -c "CREATE DATABASE audit_log OWNER audit_log"
 
       - name: Run tests against PostgreSQL
         env:
@@ -126,10 +130,12 @@ jobs:
 
     services:
       mysql:
-        image: mysql:8
+        image: mysql:8.4
         env:
-          MYSQL_ROOT_PASSWORD: audit_log
+          MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: audit_log
+          MYSQL_USER: audit_log
+          MYSQL_PASSWORD: audit_log
         ports:
           - 3306:3306
         options: >-
@@ -144,7 +150,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_mysql, openssl
           coverage: none
 
@@ -153,24 +159,26 @@ jobs:
           composer require "laravel/framework:13.*" "orchestra/testbench:11.*" "pestphp/pest:^4.0" --no-interaction --no-update --dev
           composer update --prefer-stable --no-interaction
 
+      # Binary logging is on in this image: without SUPER, an account can only
+      # create the trigger once the server trusts function creators (1419).
+      - name: Let an ordinary account create triggers
+        run: docker exec ${{ job.services.mysql.id }} mysql -uroot -proot -e "SET GLOBAL log_bin_trust_function_creators = 1"
+
       - name: Run tests against MySQL
         env:
-          # MySQL 8 refuses CREATE TRIGGER from an unprivileged user while
-          # binary logging is on (error 1419); root carries the SUPER
-          # privilege that grants it, so the test connection uses root
-          # against this throwaway service database, not an app-shaped user.
           AUDIT_LOG_TEST_DRIVER: mysql
           AUDIT_LOG_TEST_HOST: 127.0.0.1
           AUDIT_LOG_TEST_PORT: 3306
           AUDIT_LOG_TEST_DATABASE: audit_log
-          AUDIT_LOG_TEST_USERNAME: root
+          AUDIT_LOG_TEST_USERNAME: audit_log
           AUDIT_LOG_TEST_PASSWORD: audit_log
         run: vendor/bin/pest
 
   # `mariadb` is its own Laravel driver name (Illuminate\Database\MariaDbConnection),
   # not an alias resolved to `mysql`, and AppendOnlyTrigger's match arms, and
-  # the query-builder tests, both branch on the literal string. The job above
-  # never exercised that branch: naming MariaDB in its title didn't run it.
+  # the query-builder tests, both branch on the literal string. The trigger SQL
+  # is the MySQL job's. This image ships with binary logging off, so error 1419
+  # cannot occur here: the MySQL job is the one that covers it.
   mariadb-append-only:
     runs-on: ubuntu-latest
     name: Append-only trigger on MariaDB
@@ -179,8 +187,10 @@ jobs:
       mariadb:
         image: mariadb:11
         env:
-          MARIADB_ROOT_PASSWORD: audit_log
+          MARIADB_ROOT_PASSWORD: root
           MARIADB_DATABASE: audit_log
+          MARIADB_USER: audit_log
+          MARIADB_PASSWORD: audit_log
         ports:
           - 3306:3306
         options: >-
@@ -195,7 +205,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.4'
+          php-version: '8.5'
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_mysql, openssl
           coverage: none
 
@@ -206,22 +216,11 @@ jobs:
 
       - name: Run tests against MariaDB
         env:
-          # The trigger SQL this sends is identical to the MySQL job's: the
-          # two share one installMysql()/pruningMysql() implementation, so
-          # this job proves MariaDB accepts that same SQL, not that
-          # different SQL runs. The privilege story is not identical,
-          # though, and was checked rather than copied: MariaDB enforces the
-          # same SUPER-if-binlog-is-on restriction as MySQL (error 1419,
-          # confirmed against a real server with binlog forced on), but the
-          # official mariadb image ships with binary logging off by
-          # default, unlike mysql:8. An app-shaped user would pass here by
-          # accident, without the binlog state that makes the check mean
-          # anything. Root sidesteps that regardless of the image default.
           AUDIT_LOG_TEST_DRIVER: mariadb
           AUDIT_LOG_TEST_HOST: 127.0.0.1
           AUDIT_LOG_TEST_PORT: 3306
           AUDIT_LOG_TEST_DATABASE: audit_log
-          AUDIT_LOG_TEST_USERNAME: root
+          AUDIT_LOG_TEST_USERNAME: audit_log
           AUDIT_LOG_TEST_PASSWORD: audit_log
         run: vendor/bin/pest
 
