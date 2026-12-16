@@ -8,6 +8,7 @@ use DateTimeInterface;
 use Illuminate\Console\Command;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 use Vimatech\AuditLog\AuditRecorder;
 use Vimatech\AuditLog\Contracts\RetentionPolicy;
 use Vimatech\AuditLog\Models\AuditEntry;
@@ -55,8 +56,29 @@ final class PruneAuditLog extends Command
             return self::SUCCESS;
         }
 
-        $removed = $this->deleteInChunks($cutoff, $chunk);
+        $removed = 0;
 
+        try {
+            $this->deleteInChunks($cutoff, $chunk, $removed);
+        } catch (Throwable $failure) {
+            try {
+                $this->recordPrune($recorder, $policy, $oldest, $cutoff, $removed, completed: false);
+            } catch (Throwable $unrecorded) {
+                report($unrecorded);
+            }
+
+            throw $failure;
+        }
+
+        $this->recordPrune($recorder, $policy, $oldest, $cutoff, $removed, completed: true);
+
+        $this->info(sprintf('%d entries recorded between %s and %s removed by %s.', $removed, $oldest, $this->moment($cutoff), $policy::class));
+
+        return self::SUCCESS;
+    }
+
+    private function recordPrune(AuditRecorder $recorder, RetentionPolicy $policy, string $oldest, DateTimeInterface $cutoff, int $removed, bool $completed): void
+    {
         $recorder->action('audit_log.pruned')
             ->withoutTenant()
             ->withMetadata([
@@ -64,29 +86,26 @@ final class PruneAuditLog extends Command
                 'from' => $oldest,
                 'until' => $this->moment($cutoff),
                 'removed' => $removed,
+                'completed' => $completed,
             ])
             ->record();
-
-        $this->info(sprintf('%d entries recorded between %s and %s removed by %s.', $removed, $oldest, $this->moment($cutoff), $policy::class));
-
-        return self::SUCCESS;
     }
 
-    private function deleteInChunks(DateTimeInterface $cutoff, int $chunk): int
+    private function deleteInChunks(DateTimeInterface $cutoff, int $chunk, int &$removed): void
     {
-        $removed = 0;
-
         while (true) {
-            /** @var array<int, int|string> $ids */
-            $ids = $this->expired($cutoff)->orderBy('id')->limit($chunk)->pluck('id')->all();
+            // A bound id per row would hit the engines' placeholder limit (65535 on
+            // PostgreSQL and MySQL, 32766 on SQLite) on a large chunk.
+            $last = $this->expired($cutoff)->orderBy('id')->offset($chunk - 1)->limit(1)->value('id')
+                ?? $this->expired($cutoff)->max('id');
 
-            if ($ids === []) {
-                return $removed;
+            if ($last === null) {
+                return;
             }
 
             $removed += AppendOnlyTrigger::whilePruning(
                 $this->entriesTable(),
-                fn (): int => $this->query()->whereIn('id', $ids)->delete(),
+                fn (): int => $this->expired($cutoff)->where('id', '<=', $last)->delete(),
                 $this->connection(),
             );
         }
