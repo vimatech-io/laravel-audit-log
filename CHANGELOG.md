@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `AuditEntryRecorded` is dispatched once the entry is committed on its own connection, instead of right after the insert. A listener used to receive entries that a rollback then erased: forwarding them elsewhere exported actions that never happened, and a queued listener failed with `ModelNotFoundException`. An entry rolled back, savepoint included, is no longer announced. An entry on a dedicated `audit-log.connection` is still announced immediately, since it survives the business transaction. Listeners that relied on running inside the transaction (to abort it by throwing, for example) now run after the commit.
 - A subject implementing `ProvidesAuditTenant` whose `auditTenant()` returns null now falls back to the tenant on `AuditContext`, as the documented cascade always said. It used to record no tenant, or, with `audit-log.require_tenant` on, throw `AuditEntryHasNoTenant` although the context carried one: through the `Auditable` trait that exception came after the business row was already written.
 
 ## [1.0.0] - 2026-09-26

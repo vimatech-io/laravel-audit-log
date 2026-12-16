@@ -221,7 +221,7 @@ The delete path opens for the pruning database session alone, never for the serv
 
 ## Events
 
-`Vimatech\AuditLog\Events\AuditEntryRecorded` is dispatched after every entry is written, whichever path wrote it: `Audit::record()`, the fluent builder, the `Auditable` trait, or `audit-log:prune`'s own `audit_log.pruned` entry. It carries the `AuditEntry` instance:
+`Vimatech\AuditLog\Events\AuditEntryRecorded` is dispatched once an entry is committed, whichever path wrote it: `Audit::record()`, the fluent builder, the `Auditable` trait, or `audit-log:prune`'s own `audit_log.pruned` entry. It carries the `AuditEntry` instance:
 
 ```php
 use Vimatech\AuditLog\Events\AuditEntryRecorded;
@@ -230,6 +230,8 @@ Event::listen(function (AuditEntryRecorded $event): void {
     // $event->entry
 });
 ```
+
+When the entry is written inside a transaction on its own connection, the event waits for that transaction to commit, and an entry that is rolled back, including by a savepoint, is never announced. A listener therefore never forwards an action that did not happen, and a queued listener never looks up a row that does not exist. On a dedicated connection the entry is not part of the business transaction, so it is announced as soon as it is written, and stays announced if the business transaction later rolls back, exactly as the entry itself stays in the table. A listener that throws now does so after the commit: it can no longer abort the transaction that recorded the entry.
 
 ## Configuration
 

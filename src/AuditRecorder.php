@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Vimatech\AuditLog;
 
+use Illuminate\Database\DatabaseTransactionRecord;
+use Illuminate\Database\DatabaseTransactionsManager;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Date;
 use Vimatech\AuditLog\Contracts\ProvidesAuditTenant;
@@ -128,9 +130,25 @@ final class AuditRecorder
 
         $record = $model::query()->create($attributes);
 
-        event(new AuditEntryRecorded($record));
+        $this->announceOnceCommitted($record);
 
         return $record;
+    }
+
+    private function announceOnceCommitted(AuditEntry $record): void
+    {
+        $announce = fn () => event(new AuditEntryRecorded($record));
+
+        // Connection::afterCommit() would attach to the latest transaction of any
+        // connection, so an entry on a dedicated connection would vanish with a
+        // business transaction it never belonged to.
+        /** @var DatabaseTransactionsManager $transactions */
+        $transactions = app('db.transactions');
+
+        $transaction = $transactions->callbackApplicableTransactions()
+            ->last(fn (DatabaseTransactionRecord $transaction): bool => $transaction->connection === $record->getConnection()->getName());
+
+        $transaction === null ? $announce() : $transaction->addCallback($announce);
     }
 
     private function tenantIsRequired(): bool
