@@ -243,7 +243,7 @@ Event::listen(function (AuditEntryRecorded $event): void {
 });
 ```
 
-When the entry is written inside a transaction on its own connection, the event waits for that transaction to commit, and an entry that is rolled back, including by a savepoint, is never announced. A listener therefore never forwards an action that did not happen, and a queued listener never looks up a row that does not exist. On a dedicated connection the entry is not part of the business transaction, so it is announced as soon as it is written, and stays announced if the business transaction later rolls back, exactly as the entry itself stays in the table. A listener that throws now does so after the commit: it can no longer abort the transaction that recorded the entry.
+When the entry is written inside a transaction on its own connection, the event waits for that transaction to commit, and an entry that is rolled back, including by a savepoint, is never announced. A listener therefore never forwards an action that did not happen, and a queued listener never looks up a row that does not exist. On a dedicated connection the entry is not part of the business transaction: unless a transaction is open on that dedicated connection itself, it is announced as soon as it is written, and stays announced if the business transaction later rolls back, exactly as the entry itself stays in the table. A listener that throws now does so after the commit: it can no longer abort the transaction that recorded the entry.
 
 ## Configuration
 
@@ -275,15 +275,15 @@ return [
     // and mark the genuinely tenant-less ones with ->withoutTenant().
     'require_tenant' => false,
 
+    // Guards inspected by the SetAuditContext middleware to resolve the acting user.
+    // The first authenticated guard wins. Null means the default guard only.
+    'guards' => null,
+
     // Use the X-Request-Id header as the entry's request id. The client can send
     // any value, including another request's id. Keep it on only when a proxy you
     // control sets or overwrites that header; turn it off to generate a fresh id
     // for every request.
     'trust_request_id_header' => true,
-
-    // Guards inspected by the SetAuditContext middleware to resolve the acting user.
-    // The first authenticated guard wins. Null means the default guard only.
-    'guards' => null,
 
     // Request metadata captured with each entry. Turn either off to stop writing
     // that column, for example if the ip address is itself sensitive in your

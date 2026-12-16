@@ -90,6 +90,19 @@ it('announces an entry on a dedicated connection although the business transacti
     expect($seen->getArrayCopy())->toBe([['invoice.sent', 0]]);
 });
 
+it('waits for a transaction opened on the dedicated connection itself', function (): void {
+    useDedicatedConnection();
+    $seen = listenForRecordedEntries();
+
+    DB::connection('audit')->transaction(function () use ($seen): void {
+        Audit::record('invoice.sent');
+
+        expect($seen->getArrayCopy())->toBe([]);
+    });
+
+    expect($seen->getArrayCopy())->toBe([['invoice.sent', 0]]);
+});
+
 it('rolls an entry back with the business transaction on the default connection', function (): void {
     try {
         DB::transaction(function (): void {
