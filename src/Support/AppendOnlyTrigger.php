@@ -74,7 +74,14 @@ final class AppendOnlyTrigger
         return DB::connection($connection)->transaction(function () use ($callback, $connection) {
             DB::connection($connection)->statement("SET LOCAL audit_log.pruning = 'on'");
 
-            return $callback();
+            $result = $callback();
+
+            // Inside a caller's transaction this runs in a savepoint, and SET LOCAL
+            // would outlive it until the outer commit. A savepoint rolled back on
+            // failure undoes it already.
+            DB::connection($connection)->statement("SET LOCAL audit_log.pruning = 'off'");
+
+            return $result;
         });
     }
 
