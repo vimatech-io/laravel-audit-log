@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrading from 1.0
+
+Each item below is something an application already running 1.0 will see. Those marked **Behaviour change** alter what is recorded or when; read them before upgrading.
+
+- **Behaviour change.** Models declaring `$visible` have only those attributes recorded in `before` and `after`, minus the usual exclusions. An update touching only other attributes records nothing.
+- **Behaviour change.** A value that is not valid UTF-8 in `before`, `after` or the metadata is recorded as `{"binary": {"bytes": …, "sha256": …}}` instead of its content. This includes legacy text stored in another encoding, such as Latin-1, which used to make the write fail loudly and is now recorded as a marker.
+- **Behaviour change.** `SetAuditContext` cleans the user agent and the `X-Request-Id` header before recording them: invalid bytes replaced, control and invisible formatting characters removed, cut to 1,024 and 64 characters. A request id read from an entry may no longer match the header byte for byte.
+- **Behaviour change.** `SetAuditContext` keeps the tenant, impersonator and reason that an earlier middleware set during the same request, instead of erasing them.
+- **Behaviour change.** Each console command, run by `php artisan` or `Artisan::call()`, and each scheduled task run in-process starts from an empty `AuditContext`, and the caller gets its own back afterwards. Set the context inside the command or the task, not before calling it.
+- **Behaviour change.** `AuditEntryRecorded` is dispatched once the entry's transaction commits. A listener that threw to abort the business transaction can no longer do so.
+- **Behaviour change.** A subject whose `auditTenant()` returns `null` now takes the tenant from `AuditContext`. A record that belongs to no tenant, edited inside tenant A, shows up in tenant A's `forTenant()` view.
+- **Behaviour change.** `AppendOnlyTrigger::install()`, `remove()` and `whilePruning()` apply the connection's table prefix themselves: pass the unprefixed name, or the prefix is applied twice. A table name too long for the trigger names on PostgreSQL, MySQL or MariaDB is now refused.
+- The `audit_log.pruned` entry carries a new `completed` key in its metadata, and is also written when a prune fails partway. Code that compares that metadata exactly must allow the new key.
+- Republish the migration (`php artisan vendor:publish --tag=audit-log-migrations`) before creating the table anew, so a failed trigger installation leaves no table behind and reports its real cause. A table that already exists needs nothing.
+- Laravel 11 is no longer supported (see Removed).
+
 ### Added
 
 - `audit-log.trust_request_id_header`: set it to `false` to stop `SetAuditContext` from taking the request id from the client's `X-Request-Id` header, and generate a UUID for every request instead. The default, `true`, keeps the current behaviour. A client can send any value in that header, including the id of someone else's request, so leave it on only behind a proxy that sets or overwrites it.
@@ -40,7 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `Auditable` trait now honours `$visible`. A model that allowlists its serializable attributes with `$visible` had every other attribute written to `before` and `after`, phone numbers and tokens included. **What is logged changes for such models**: from this version, only the attributes listed in `$visible` are recorded, minus `$hidden`, `$auditExclude` and `audit-log.always_exclude`, and an update that touches only attributes outside the list records nothing. Models without `$visible` are unaffected. Entries already written are not modified.
 - `SetAuditContext` no longer erases the tenant, impersonator and reason that a middleware which ran earlier in the same request set on `AuditContext`. It still clears what a previous request left behind. `AuditContext::forgetPreviousRequest()` is the new method that makes that distinction.
 - `AuditEntryRecorded` is dispatched once the entry is committed on its own connection, instead of right after the insert. A listener used to receive entries that a rollback then erased: forwarding them elsewhere exported actions that never happened, and a queued listener failed with `ModelNotFoundException`. An entry rolled back, savepoint included, is no longer announced. An entry on a dedicated `audit-log.connection` survives the business transaction, so it is announced as soon as it is written, unless a transaction is open on that dedicated connection itself, in which case it waits for that one. Listeners that relied on running inside the transaction (to abort it by throwing, for example) now run after the commit.
-- A subject implementing `ProvidesAuditTenant` whose `auditTenant()` returns null now falls back to the tenant on `AuditContext`, as the documented cascade always said. It used to record no tenant, or, with `audit-log.require_tenant` on, throw `AuditEntryHasNoTenant` although the context carried one: through the `Auditable` trait that exception came after the business row was already written.
+- A subject implementing `ProvidesAuditTenant` whose `auditTenant()` returns null now falls back to the tenant on `AuditContext`, as the documented cascade always said. It used to record no tenant, or, with `audit-log.require_tenant` on, throw `AuditEntryHasNoTenant` although the context carried one: through the `Auditable` trait that exception came after the business row was already written. Consequence: a record that belongs to no tenant on purpose, edited by someone working inside tenant A, is now recorded under tenant A and appears, with its values, in tenant A's `forTenant()` view. How such a model opts out is an open decision; until then, record its changes with `withoutTenant()` instead of the trait.
 
 ## [1.0.0] - 2026-09-26
 

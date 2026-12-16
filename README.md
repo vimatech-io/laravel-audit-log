@@ -99,7 +99,7 @@ app(AuditContext::class)->inTenant($workspace)->actingAs($admin, 'admin')->becau
 
 Your tenancy and impersonation layers may run before or after `SetAuditContext`: the middleware sets the actor and the request data, and keeps whatever the current request already put on the context. The context is cleared when the application terminates and between two queued jobs, so nothing carries over to the next request or the next job under Octane, FrankenPHP or a queue worker. If a runtime ever skipped that, the middleware still clears what a previous request left behind before filling the context. In that case only, anything set before the middleware in the new request is cleared with it, so prefer setting the tenant and the impersonator after `SetAuditContext` when you control the order.
 
-Commands and scheduled tasks get the same isolation inside one process. Each command, whether started by `php artisan` or by `Artisan::call()`, and each task that `schedule:run` runs in-process (a `$schedule->call()` closure, for example) starts from an empty context, and the caller's context is given back when it ends, even if it throws. Set the context inside the command or the task, not before calling it. A sub-command started with `$this->call()` from inside a command is part of that command and shares its context.
+Commands and scheduled tasks get the same isolation inside one process. Each command, whether started by `php artisan` or by `Artisan::call()`, and each task that `schedule:run` runs in-process (a `$schedule->call()` closure, for example) starts from an empty context, and the caller's context is given back when it ends, even if it throws. Set the context inside the command or the task, not before calling it. A sub-command started with `$this->call()` from inside a command is part of that command and shares its context. Laravel only fires the console events this relies on outside unit tests: in your own test suite `Artisan::call()` inherits the caller's context unless the test uses `Illuminate\Foundation\Testing\WithConsoleEvents`, which restores the production behaviour.
 
 ### Tenant resolution
 
@@ -126,6 +126,8 @@ Audit::action('lease.exported')->on($lease)->withoutTenant()->record();  // not 
 
 `withoutReason()` does the same for the reason, against a context that carries one. In the fluent builder, `inTenant()` and `because()` take a value, never null: null used to mean "fall back", so there was no way to say "none".
 
+A subject that returns `null` from `auditTenant()` does not end the cascade: the entry falls back to the tenant on `AuditContext`. A record that belongs to no tenant, edited by someone working inside tenant A, is therefore recorded under tenant A, and its `before` and `after` show up in tenant A's `forTenant()` view. If such a record must stay out of every tenant's view, record its changes with `withoutTenant()` explicitly rather than relying on the trait.
+
 Set `audit-log.require_tenant` to refuse any entry where none of the three sources produced a tenant. It is off by default: a null tenant is a faithful record of an action that had none, and not every application is multi-tenant. Turned on, it catches the call site that forgot, and the deliberate exceptions are the ones that called `withoutTenant()`.
 
 ### Automatic diffs
@@ -144,7 +146,7 @@ final class Lease extends Model implements ProvidesAuditTenant
 
 `lease.created`, `lease.updated` (changed attributes only, with `before` and `after`) and `lease.deleted` are recorded. Models using `SoftDeletes` also get `lease.restored` and `lease.force_deleted`, and a force delete never produces a duplicate `lease.deleted`. Timestamps, `password`, `remember_token`, hidden attributes and `$auditExclude` never reach the log. A model that lists its serializable attributes in `$visible` instead has only those recorded, minus the exclusions above. Keys are sorted so two identical changes produce identical diffs.
 
-Values are recorded as stored in the database (raw attributes, before casting). A value that is not valid UTF-8, a binary column for example, cannot go into JSON: it is recorded as `{"binary": {"bytes": 1024, "sha256": "…"}}`, so the entry shows that it changed and what it was without carrying the bytes. The same applies to binary values you pass yourself in `from()`, `to()` or `withMetadata()`.
+Values are recorded as stored in the database (raw attributes, before casting). A value that is not valid UTF-8, a binary column for example, cannot go into JSON: it is recorded as `{"binary": {"bytes": 1024, "sha256": "…"}}`, so the entry shows that it changed and what it was without carrying the bytes. The same applies to binary values you pass yourself in `from()`, `to()` or `withMetadata()`. Only strings and nested arrays are inspected: an object in the metadata is encoded as it is, and fails like before if it carries invalid UTF-8. A stream (how PostgreSQL returns a `bytea` column) is read entirely into memory to compute the digest.
 
 Only writes made through a model instance are recorded, because they are the only ones that fire model events. `saveQuietly()`, `deleteQuietly()` and anything run inside `Model::withoutEvents()` fire none, so they leave no entry either. A mass write on the query builder, `Lease::query()->where(...)->update([...])` or `->delete()`, and `insert()`, `upsert()`, `increment()` or a raw statement, change the table without a single entry. Load the models and save or delete them one by one, or record the mass operation yourself with `Audit::record()`.
 
@@ -195,7 +197,7 @@ The log is append-only, not tamper-proof. An account that can insert can add an 
 'pruning_connection' => 'audit_prune', // SELECT, DELETE, used by audit-log:prune alone
 ```
 
-On PostgreSQL the application account also needs `USAGE` on the table's id sequence. SQLite has no accounts, so there a separate pruning connection separates nothing.
+On PostgreSQL the application account also needs `USAGE` on the table's id sequence. SQLite has no accounts, so there a separate pruning connection separates nothing. The pruning connection must reach the same database as `audit-log.connection` and use the same table prefix: the command deletes from the table it finds there, and records its `audit_log.pruned` entry through the other one.
 
 ### Transactions
 
