@@ -116,13 +116,13 @@ final class AuditRecorder
             'action' => $entry->action,
             'subject_type' => $subject?->getMorphClass(),
             'subject_id' => $subject?->getKey(),
-            'before' => $entry->before === [] ? null : $entry->before,
-            'after' => $entry->after === [] ? null : $entry->after,
+            'before' => $entry->before === [] ? null : $this->storable($entry->before),
+            'after' => $entry->after === [] ? null : $this->storable($entry->after),
             'reason' => $entry->reason,
             'ip' => $context->ip(),
             'user_agent' => $context->userAgent(),
             'request_id' => $context->requestId(),
-            'metadata' => $entry->metadata === [] ? null : $entry->metadata,
+            'metadata' => $entry->metadata === [] ? null : $this->storable($entry->metadata),
             'occurred_at' => Date::now(),
         ];
 
@@ -155,6 +155,46 @@ final class AuditRecorder
         }
 
         $transaction->addCallback($announce);
+    }
+
+    /**
+     * JSON cannot carry bytes that are not UTF-8, so a binary value is recorded as
+     * its length and SHA-256 digest: the entry still shows that it changed.
+     *
+     * @param  array<array-key, mixed>  $values
+     * @return array<array-key, mixed>
+     */
+    private function storable(array $values): array
+    {
+        return array_map(function (mixed $value): mixed {
+            if (is_array($value)) {
+                return $this->storable($value);
+            }
+
+            if (is_resource($value)) {
+                $value = $this->contents($value);
+            }
+
+            if (! is_string($value) || mb_check_encoding($value, 'UTF-8')) {
+                return $value;
+            }
+
+            return ['binary' => ['bytes' => strlen($value), 'sha256' => hash('sha256', $value)]];
+        }, $values);
+    }
+
+    /** @param  resource  $stream */
+    private function contents($stream): string
+    {
+        $position = ftell($stream);
+        rewind($stream);
+        $contents = (string) stream_get_contents($stream);
+
+        if ($position !== false) {
+            fseek($stream, $position);
+        }
+
+        return $contents;
     }
 
     private function tenantIsRequired(): bool

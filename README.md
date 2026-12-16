@@ -144,7 +144,7 @@ final class Lease extends Model implements ProvidesAuditTenant
 
 `lease.created`, `lease.updated` (changed attributes only, with `before` and `after`) and `lease.deleted` are recorded. Models using `SoftDeletes` also get `lease.restored` and `lease.force_deleted`, and a force delete never produces a duplicate `lease.deleted`. Timestamps, `password`, `remember_token`, hidden attributes and `$auditExclude` never reach the log. A model that lists its serializable attributes in `$visible` instead has only those recorded, minus the exclusions above. Keys are sorted so two identical changes produce identical diffs.
 
-Values are recorded as stored in the database (raw attributes, before casting).
+Values are recorded as stored in the database (raw attributes, before casting). A value that is not valid UTF-8, a binary column for example, cannot go into JSON: it is recorded as `{"binary": {"bytes": 1024, "sha256": "…"}}`, so the entry shows that it changed and what it was without carrying the bytes. The same applies to binary values you pass yourself in `from()`, `to()` or `withMetadata()`.
 
 Only writes made through a model instance are recorded, because they are the only ones that fire model events. A mass write on the query builder, `Lease::query()->where(...)->update([...])` or `->delete()`, and `insert()`, `upsert()`, `increment()` or a raw statement, change the table without a single entry. Load the models and save or delete them one by one, or record the mass operation yourself with `Audit::record()`.
 
