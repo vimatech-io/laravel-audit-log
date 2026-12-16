@@ -1,0 +1,67 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^PHPDoc tag @var for variable \$model contains unresolvable type\.$#'
+			identifier: varTag.unresolvableType
+			count: 5
+			path: tests/Fixtures/Document.php
+
+		-
+			message: '#^Call to an undefined static method Vimatech\\AuditLog\\Tests\\Fixtures\\Inspection\:\:forceDeleted\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 1
+			path: tests/Fixtures/Inspection.php
+
+		-
+			message: '#^Call to an undefined static method Vimatech\\AuditLog\\Tests\\Fixtures\\Inspection\:\:restored\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 1
+			path: tests/Fixtures/Inspection.php
+
+		-
+			message: '#^PHPDoc tag @var for variable \$model contains unresolvable type\.$#'
+			identifier: varTag.unresolvableType
+			count: 5
+			path: tests/Fixtures/Inspection.php
+
+		-
+			message: '#^Call to an undefined static method Vimatech\\AuditLog\\Tests\\Fixtures\\Lease\:\:forceDeleted\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 1
+			path: tests/Fixtures/Lease.php
+
+		-
+			message: '#^Call to an undefined static method Vimatech\\AuditLog\\Tests\\Fixtures\\Lease\:\:restored\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 1
+			path: tests/Fixtures/Lease.php
+
+		-
+			message: '#^Method Vimatech\\AuditLog\\Tests\\Fixtures\\Lease\:\:workspace\(\) return type with generic class Illuminate\\Database\\Eloquent\\Relations\\BelongsTo does not specify its types\: TRelatedModel, TDeclaringModel$#'
+			identifier: missingType.generics
+			count: 1
+			path: tests/Fixtures/Lease.php
+
+		-
+			message: '#^PHPDoc tag @var for variable \$model contains unresolvable type\.$#'
+			identifier: varTag.unresolvableType
+			count: 5
+			path: tests/Fixtures/Lease.php
+
+		-
+			message: '#^Call to an undefined static method Vimatech\\AuditLog\\Tests\\Fixtures\\Tenancy\:\:forceDeleted\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 1
+			path: tests/Fixtures/Tenancy.php
+
+		-
+			message: '#^Call to an undefined static method Vimatech\\AuditLog\\Tests\\Fixtures\\Tenancy\:\:restored\(\)\.$#'
+			identifier: staticMethod.notFound
+			count: 1
+			path: tests/Fixtures/Tenancy.php
+
+		-
+			message: '#^PHPDoc tag @var for variable \$model contains unresolvable type\.$#'
+			identifier: varTag.unresolvableType
+			count: 5
+			path: tests/Fixtures/Tenancy.php
