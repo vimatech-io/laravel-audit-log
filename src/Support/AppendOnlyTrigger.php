@@ -13,6 +13,8 @@ final class AppendOnlyTrigger
 {
     private const MESSAGE = 'audit log is append-only';
 
+    private const LONGEST_SUFFIX = '_append_only';
+
     public static function install(string $table, ?string $connection = null): void
     {
         [$table, $connection, $driver] = self::resolve($table, $connection);
@@ -140,9 +142,28 @@ final class AppendOnlyTrigger
         $database = DB::connection($connection);
         $table = $database->getTablePrefix().$table;
 
-        self::assertSafeIdentifier($table);
+        $driver = $database->getDriverName();
 
-        return [$table, $connection, $database->getDriverName()];
+        self::assertSafeIdentifier($table);
+        self::assertNamesFit($table, $driver);
+
+        return [$table, $connection, $driver];
+    }
+
+    // PostgreSQL truncates a longer name silently, and two truncated trigger names can collide.
+    private static function assertNamesFit(string $table, string $driver): void
+    {
+        $limit = match ($driver) {
+            'pgsql' => 63,
+            'mysql', 'mariadb' => 64,
+            default => null,
+        };
+
+        $longest = strlen($table) + strlen(self::LONGEST_SUFFIX);
+
+        if ($limit !== null && $longest > $limit) {
+            throw new RuntimeException("The table name [{$table}] leaves no room for the trigger names: [{$table}".self::LONGEST_SUFFIX."] is {$longest} characters long, and [{$driver}] accepts {$limit}. Use a shorter table name or prefix.");
+        }
     }
 
     private static function assertSafeIdentifier(string $table): void

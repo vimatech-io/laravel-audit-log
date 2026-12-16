@@ -168,6 +168,7 @@ it('reports why the trigger failed when the migration runner holds a transaction
     }
 
     config()->set('audit-log.tables.entries', 'audit_runner');
+    DB::statement('DROP FUNCTION IF EXISTS audit_runner_append_only() CASCADE');
     DB::statement("CREATE FUNCTION audit_runner_append_only() RETURNS integer AS 'select 1' LANGUAGE sql");
 
     $path = sys_get_temp_dir().'/audit-log-runner-'.bin2hex(random_bytes(4));
@@ -188,4 +189,17 @@ it('reports why the trigger failed when the migration runner holds a transaction
         unlink($path.'/2026_01_01_000000_create_audit_runner_table.php');
         rmdir($path);
     }
+});
+
+it('refuses a table name too long for the trigger names the engine can hold', function (): void {
+    if (DB::connection()->getDriverName() === 'sqlite') {
+        $this->markTestSkipped('SQLite sets no limit on identifier length.');
+    }
+
+    $table = str_repeat('a', 60);
+    Schema::create($table, function (Blueprint $blueprint): void {
+        $blueprint->id();
+    });
+
+    expect(fn () => AppendOnlyTrigger::install($table))->toThrow(RuntimeException::class, 'leaves no room for the trigger names');
 });
