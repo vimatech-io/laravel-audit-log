@@ -97,7 +97,7 @@ The middleware fills the actor, the actor guard, the request id, the ip and the 
 app(AuditContext::class)->inTenant($workspace)->actingAs($admin, 'admin')->because('Nightly reconciliation');
 ```
 
-Each request starts from an empty context, and the context is cleared when the application terminates, so nothing carries over to the next request or the next queued job under Octane, FrankenPHP or a queue worker.
+Your tenancy and impersonation layers may run before or after `SetAuditContext`: the middleware sets the actor and the request data, and keeps whatever the current request already put on the context. The context is cleared when the application terminates and between two queued jobs, so nothing carries over to the next request or the next job under Octane, FrankenPHP or a queue worker. If a runtime ever skipped that, the middleware still clears what a previous request left behind before filling the context. In that case only, anything set before the middleware in the new request is cleared with it, so prefer setting the tenant and the impersonator after `SetAuditContext` when you control the order.
 
 ### Tenant resolution
 

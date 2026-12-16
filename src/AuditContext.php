@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Vimatech\AuditLog;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
+use WeakReference;
 
 final class AuditContext
 {
@@ -23,6 +25,9 @@ final class AuditContext
     private ?string $ip = null;
 
     private ?string $userAgent = null;
+
+    /** @var WeakReference<Request>|null */
+    private ?WeakReference $request = null;
 
     public function inTenant(?Model $tenant): self
     {
@@ -58,6 +63,21 @@ final class AuditContext
         $this->requestId = $requestId;
         $this->ip = $ip;
         $this->userAgent = $userAgent;
+
+        return $this;
+    }
+
+    /**
+     * Clears what a previous request left behind, and only that: whatever the
+     * current request set before this call is kept.
+     */
+    public function enterRequest(Request $request): self
+    {
+        if ($this->request !== null && $this->request->get() !== $request) {
+            $this->flush();
+        }
+
+        $this->request = WeakReference::create($request);
 
         return $this;
     }
@@ -112,5 +132,6 @@ final class AuditContext
         $this->requestId = null;
         $this->ip = null;
         $this->userAgent = null;
+        $this->request = null;
     }
 }

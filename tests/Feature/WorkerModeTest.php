@@ -10,23 +10,43 @@ use Vimatech\AuditLog\Facades\Audit;
 use Vimatech\AuditLog\Http\Middleware\SetAuditContext;
 use Vimatech\AuditLog\Models\AuditEntry;
 use Vimatech\AuditLog\Tests\Fixtures\AdminUser;
+use Vimatech\AuditLog\Tests\Fixtures\ResolveTenancy;
 use Vimatech\AuditLog\Tests\Fixtures\User;
 use Vimatech\AuditLog\Tests\Fixtures\Workspace;
 
-it('starts a request from an empty context', function (): void {
+it('discards what a previous request left behind when the runtime did not terminate it', function (): void {
     $admin = AdminUser::create(['name' => 'Support']);
-
     $workspace = Workspace::create(['name' => 'Previous tenant']);
+    $middleware = app(SetAuditContext::class);
 
-    app(AuditContext::class)->impersonatedBy($admin)->because('Ticket SUP-7')->inTenant($workspace);
+    $middleware->handle(Request::create('/first'), function () use ($admin, $workspace): Response {
+        app(AuditContext::class)->impersonatedBy($admin)->because('Ticket SUP-7')->inTenant($workspace);
 
-    app(SetAuditContext::class)->handle(Request::create('/probe'), fn (): Response => new Response);
+        return new Response;
+    });
+
+    $middleware->handle(Request::create('/second'), fn (): Response => new Response);
 
     $entry = Audit::record('probe');
 
     expect($entry->impersonator_id)->toBeNull()
         ->and($entry->reason)->toBeNull()
         ->and($entry->tenant_id)->toBeNull();
+});
+
+it('keeps what the current request set before the middleware ran', function (): void {
+    $admin = AdminUser::create(['name' => 'Support']);
+    $workspace = Workspace::create(['name' => 'Current tenant']);
+
+    Route::middleware([ResolveTenancy::class, SetAuditContext::class])->get('/tenancy-first', fn (): int => Audit::record('probe')->id);
+
+    $this->get('/tenancy-first')->assertOk();
+
+    $entry = AuditEntry::query()->sole();
+
+    expect($entry->tenant->is($workspace))->toBeTrue()
+        ->and($entry->impersonator->is($admin))->toBeTrue()
+        ->and($entry->reason)->toBe('Ticket SUP-7');
 });
 
 it('carries no impersonator or reason into the next request of a worker loop', function (): void {
