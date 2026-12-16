@@ -27,7 +27,7 @@ Laravel Audit Log is the small backend layer that fixes those three points and s
 ## Requirements
 
 - PHP 8.3 or later.
-- Laravel 11, 12 or 13.
+- Laravel 12 or 13.
 - PostgreSQL 11 or later, if you use PostgreSQL. The append-only trigger is installed with `EXECUTE FUNCTION`, valid since PostgreSQL 11. On PostgreSQL 10 and earlier the migration fails outright with a syntax error.
 - MySQL or MariaDB with binary logging on, the default in most managed environments: creating the append-only trigger needs the `SUPER` privilege. Grant it to the account that runs the migration, or set `log_bin_trust_function_creators = 1` on the server beforehand. Without either, the migration fails with MySQL error 1419, not a silent skip.
 - SQLite needs no extra privilege.
