@@ -146,7 +146,7 @@ final class Lease extends Model implements ProvidesAuditTenant
 
 Values are recorded as stored in the database (raw attributes, before casting). A value that is not valid UTF-8, a binary column for example, cannot go into JSON: it is recorded as `{"binary": {"bytes": 1024, "sha256": "…"}}`, so the entry shows that it changed and what it was without carrying the bytes. The same applies to binary values you pass yourself in `from()`, `to()` or `withMetadata()`.
 
-Only writes made through a model instance are recorded, because they are the only ones that fire model events. A mass write on the query builder, `Lease::query()->where(...)->update([...])` or `->delete()`, and `insert()`, `upsert()`, `increment()` or a raw statement, change the table without a single entry. Load the models and save or delete them one by one, or record the mass operation yourself with `Audit::record()`.
+Only writes made through a model instance are recorded, because they are the only ones that fire model events. `saveQuietly()`, `deleteQuietly()` and anything run inside `Model::withoutEvents()` fire none, so they leave no entry either. A mass write on the query builder, `Lease::query()->where(...)->update([...])` or `->delete()`, and `insert()`, `upsert()`, `increment()` or a raw statement, change the table without a single entry. Load the models and save or delete them one by one, or record the mass operation yourself with `Audit::record()`.
 
 ## Reading
 
@@ -182,12 +182,12 @@ What remains reachable, per engine:
 |---|---|---|---|
 | `UPDATE`, `DELETE` | blocked | blocked | blocked |
 | `TRUNCATE` | blocked, statement-level trigger | **not blockable**, it is a drop and recreate no trigger observes | n/a, compiled to `DELETE` and blocked |
-| `INSERT OR REPLACE` | n/a | n/a | **passes** unless `PRAGMA recursive_triggers = ON` |
-| `DROP TABLE`, disabling the trigger | privileges | privileges | privileges |
+| `REPLACE`, `INSERT OR REPLACE` | n/a | blocked by the delete trigger, **passes** while the pruning variable is set | **passes** unless `PRAGMA recursive_triggers = ON` |
+| `DROP TABLE`, renaming, disabling the trigger | privileges | privileges | **no privileges**: anyone who can write the file can do it |
 
-The two holes in bold are properties of the engine, not choices. On MySQL, `TRUNCATE` needs the `DROP` privilege: withhold it from the application account. On SQLite, `REPLACE` skips delete triggers unless recursive triggers are enabled on the connection, which Laravel does not do for you.
+The holes in bold are properties of the engine, not choices. On MySQL, `TRUNCATE` needs the `DROP` privilege: withhold it from the application account. On SQLite, `REPLACE` skips delete triggers unless recursive triggers are enabled on the connection, which Laravel does not do for you, and it has no accounts at all: protecting the file is the only protection. On MySQL and MariaDB, `REPLACE` rewrites an existing entry once a session has set `@audit_log_pruning` (see Retention), which is one more reason to keep `DELETE` away from the application account.
 
-Whatever the engine, an account that can drop the table or the trigger can defeat the log, and so can an account that may `DELETE` from it (see Retention below). Give the application an account that can insert and select, and nothing more, on a dedicated connection with `audit-log.connection`, and give `audit-log:prune` its own account through `audit-log.pruning_connection`:
+The log is append-only, not tamper-proof. An account that can insert can add an entry with any action, any actor, any tenant and any `occurred_at`, so a forged entry backdated among real ones looks like any other: nothing chains the entries cryptographically yet. Whatever the engine, an account that can drop the table or the trigger can defeat the log, and so can an account that may `DELETE` from it (see Retention below). Give the application an account that can insert and select, and nothing more, on a dedicated connection with `audit-log.connection`, and give `audit-log:prune` its own account through `audit-log.pruning_connection`:
 
 ```php
 // config/audit-log.php
@@ -309,7 +309,7 @@ return [
 ];
 ```
 
-`always_exclude` is the only exclusion applied by default, five columns. Anything else, an email, a national ID, an attribute cast as `encrypted`, is written to `before` and `after` as recorded unless the model also lists it in `$hidden` or `$auditExclude`, or leaves it out of a `$visible` allowlist. An `encrypted` attribute is stored ciphertext rather than plaintext, but it is stored: decrypting it is one `Crypt::decryptString()` away for anyone who can read the table.
+`always_exclude` is the only exclusion applied by default, five columns. `$hidden` is read when the entry is written, so an attribute made visible at runtime with `makeVisible()` is logged. Anything else, an email, a national ID, an attribute cast as `encrypted`, is written to `before` and `after` as recorded unless the model also lists it in `$hidden` or `$auditExclude`, or leaves it out of a `$visible` allowlist. An `encrypted` attribute is stored ciphertext rather than plaintext, but it is stored: decrypting it is one `Crypt::decryptString()` away for anyone who can read the table. A `hashed` attribute other than `password` is logged as its hash, which can be brute-forced offline when the input is short, such as a PIN.
 
 ## Testing
 
