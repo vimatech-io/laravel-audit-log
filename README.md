@@ -42,7 +42,7 @@ Laravel Audit Log is the small backend layer that fixes those three points and s
 | Immutable rows at the database level (PostgreSQL, MySQL/MariaDB, SQLite triggers) | ✅ |
 | Explicit `Audit::record()` and fluent builder | ✅ |
 | Automatic diff for Eloquent models (`Auditable`) | ✅ |
-| Hidden / excluded attributes kept out of the log | ✅ |
+| Hidden, non-visible and excluded attributes kept out of the log | ✅ |
 | Request context middleware (actor, request id, ip, user agent) | ✅ |
 | Query scopes | ✅ |
 | Retention policy contract, `audit-log:prune` | ✅ |
@@ -140,7 +140,7 @@ final class Lease extends Model implements ProvidesAuditTenant
 }
 ```
 
-`lease.created`, `lease.updated` (changed attributes only, with `before` and `after`) and `lease.deleted` are recorded. Models using `SoftDeletes` also get `lease.restored` and `lease.force_deleted`, and a force delete never produces a duplicate `lease.deleted`. Timestamps, `password`, `remember_token`, hidden attributes and `$auditExclude` never reach the log. Keys are sorted so two identical changes produce identical diffs.
+`lease.created`, `lease.updated` (changed attributes only, with `before` and `after`) and `lease.deleted` are recorded. Models using `SoftDeletes` also get `lease.restored` and `lease.force_deleted`, and a force delete never produces a duplicate `lease.deleted`. Timestamps, `password`, `remember_token`, hidden attributes and `$auditExclude` never reach the log. A model that lists its serializable attributes in `$visible` instead has only those recorded, minus the exclusions above. Keys are sorted so two identical changes produce identical diffs.
 
 Values are recorded as stored in the database (raw attributes, before casting).
 
@@ -282,7 +282,7 @@ return [
 ];
 ```
 
-`always_exclude` is the only exclusion applied by default, five columns. Anything else, an email, a national ID, an attribute cast as `encrypted`, is written to `before` and `after` as recorded unless the model also lists it in `$hidden` or `$auditExclude`. An `encrypted` attribute is stored ciphertext rather than plaintext, but it is stored: decrypting it is one `Crypt::decryptString()` away for anyone who can read the table.
+`always_exclude` is the only exclusion applied by default, five columns. Anything else, an email, a national ID, an attribute cast as `encrypted`, is written to `before` and `after` as recorded unless the model also lists it in `$hidden` or `$auditExclude`, or leaves it out of a `$visible` allowlist. An `encrypted` attribute is stored ciphertext rather than plaintext, but it is stored: decrypting it is one `Crypt::decryptString()` away for anyone who can read the table.
 
 ## Testing
 

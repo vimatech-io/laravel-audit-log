@@ -7,6 +7,7 @@ use Vimatech\AuditLog\Models\AuditEntry;
 use Vimatech\AuditLog\Tests\Fixtures\Document;
 use Vimatech\AuditLog\Tests\Fixtures\Inspection;
 use Vimatech\AuditLog\Tests\Fixtures\Lease;
+use Vimatech\AuditLog\Tests\Fixtures\Tenancy;
 use Vimatech\AuditLog\Tests\Fixtures\Workspace;
 
 beforeEach(function (): void {
@@ -27,6 +28,26 @@ it('records creation without hidden, excluded or timestamp attributes', function
         ->and($entry->tenant->is($this->workspace))->toBeTrue()
         ->and($entry->before)->toBeNull()
         ->and($entry->after)->toBe(['id' => $lease->id, 'rent_minor' => 120000, 'tenant_name' => 'Jane']);
+});
+
+it('records only the attributes a $visible allowlist names, and still none it hides', function (): void {
+    $tenancy = Tenancy::create([
+        'workspace_id' => $this->workspace->id,
+        'rent_minor' => 120000,
+        'tenant_name' => 'Jane',
+        'tenant_phone' => '+33600000000',
+    ]);
+
+    expect(AuditEntry::query()->forSubject($tenancy)->sole()->after)
+        ->toBe(['id' => $tenancy->id, 'rent_minor' => 120000, 'tenant_name' => 'Jane']);
+});
+
+it('records nothing when only attributes outside the $visible allowlist change', function (): void {
+    $tenancy = Tenancy::create(['workspace_id' => $this->workspace->id, 'rent_minor' => 120000, 'tenant_name' => 'Jane']);
+
+    $tenancy->update(['workspace_id' => Workspace::create(['name' => 'Other'])->id]);
+
+    expect(AuditEntry::query()->forSubject($tenancy)->forAction('tenancy.updated')->count())->toBe(0);
 });
 
 it('records only what changed on update, with before and after', function (): void {

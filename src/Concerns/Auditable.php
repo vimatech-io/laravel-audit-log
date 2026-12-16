@@ -77,6 +77,12 @@ trait Auditable
 
         $excluded = array_merge($always, $own, $this->getHidden());
 
+        $visible = $this->getVisible();
+
+        if ($visible !== []) {
+            $attributes = array_intersect_key($attributes, array_flip($visible));
+        }
+
         $kept = array_diff_key($attributes, array_flip($excluded));
         ksort($kept);
 
