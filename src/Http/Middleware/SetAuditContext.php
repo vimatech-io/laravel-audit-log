@@ -49,7 +49,7 @@ final class SetAuditContext
 
     private function fromClient(?string $value, int $length): ?string
     {
-        $value = trim((string) preg_replace('/\p{Cc}/u', '', mb_scrub((string) $value, 'UTF-8')));
+        $value = trim((string) preg_replace('/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u', '', mb_scrub((string) $value, 'UTF-8')));
 
         return $value === '' ? null : mb_substr($value, 0, $length);
     }
