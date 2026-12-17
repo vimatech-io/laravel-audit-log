@@ -124,10 +124,6 @@ composer check   # pint --test, phpstan, pest
 
 See [CHANGELOG](https://github.com/vimatech-io/laravel-audit-log/blob/main/CHANGELOG.md). Upgrade notes for each version are listed there.
 
-## Changelog
-
-See [CHANGELOG](https://github.com/vimatech-io/laravel-audit-log/blob/main/CHANGELOG.md).
-
 ## Contributing
 
 Contributions are welcome. Run `composer test`, `composer analyse` and `composer format` before you open a pull request. See [CONTRIBUTING](https://github.com/vimatech-io/laravel-audit-log/blob/main/CONTRIBUTING.md).
