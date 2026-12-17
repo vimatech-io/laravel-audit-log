@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace Vimatech\AuditLog;
 
+use Illuminate\Console\Events\CommandFinished;
+use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Console\Events\ScheduledTaskFailed;
+use Illuminate\Console\Events\ScheduledTaskFinished;
+use Illuminate\Console\Events\ScheduledTaskStarting;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Support\ServiceProvider;
 use Vimatech\AuditLog\Console\PruneAuditLog;
 use Vimatech\AuditLog\Contracts\RetentionPolicy;
@@ -31,8 +37,14 @@ final class AuditLogServiceProvider extends ServiceProvider
         });
     }
 
-    public function boot(): void
+    public function boot(Dispatcher $events): void
     {
+        $events->listen(CommandStarting::class, fn (CommandStarting $event) => $this->context()->suspendFor($event->input));
+        $events->listen(CommandFinished::class, fn (CommandFinished $event) => $this->context()->resumeFor($event->input));
+        $events->listen(ScheduledTaskStarting::class, fn (ScheduledTaskStarting $event) => $this->context()->suspendFor($event->task));
+        $events->listen(ScheduledTaskFinished::class, fn (ScheduledTaskFinished $event) => $this->context()->resumeFor($event->task));
+        $events->listen(ScheduledTaskFailed::class, fn (ScheduledTaskFailed $event) => $this->context()->resumeFor($event->task));
+
         if (! $this->app->runningInConsole()) {
             return;
         }
@@ -48,5 +60,10 @@ final class AuditLogServiceProvider extends ServiceProvider
         ], 'audit-log-migrations');
 
         $this->commands([PruneAuditLog::class]);
+    }
+
+    private function context(): AuditContext
+    {
+        return $this->app->make(AuditContext::class);
     }
 }

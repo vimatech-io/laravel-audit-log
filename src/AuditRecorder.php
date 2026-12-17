@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Vimatech\AuditLog;
 
+use Illuminate\Database\DatabaseTransactionRecord;
+use Illuminate\Database\DatabaseTransactionsManager;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Date;
 use Vimatech\AuditLog\Contracts\ProvidesAuditTenant;
@@ -67,9 +69,8 @@ final class AuditRecorder
      */
     public function resolveTenant(string $action, ?Model $subject): TenantDecision
     {
-        $tenant = $subject instanceof ProvidesAuditTenant
-            ? $subject->auditTenant()
-            : app(AuditContext::class)->tenant();
+        $tenant = ($subject instanceof ProvidesAuditTenant ? $subject->auditTenant() : null)
+            ?? app(AuditContext::class)->tenant();
 
         if ($tenant !== null) {
             return TenantDecision::of($tenant);
@@ -115,13 +116,13 @@ final class AuditRecorder
             'action' => $entry->action,
             'subject_type' => $subject?->getMorphClass(),
             'subject_id' => $subject?->getKey(),
-            'before' => $entry->before === [] ? null : $entry->before,
-            'after' => $entry->after === [] ? null : $entry->after,
+            'before' => $entry->before === [] ? null : $this->storable($entry->before),
+            'after' => $entry->after === [] ? null : $this->storable($entry->after),
             'reason' => $entry->reason,
             'ip' => $context->ip(),
             'user_agent' => $context->userAgent(),
             'request_id' => $context->requestId(),
-            'metadata' => $entry->metadata === [] ? null : $entry->metadata,
+            'metadata' => $entry->metadata === [] ? null : $this->storable($entry->metadata),
             'occurred_at' => Date::now(),
         ];
 
@@ -129,9 +130,71 @@ final class AuditRecorder
 
         $record = $model::query()->create($attributes);
 
-        event(new AuditEntryRecorded($record));
+        $this->announceOnceCommitted($record);
 
         return $record;
+    }
+
+    private function announceOnceCommitted(AuditEntry $record): void
+    {
+        $announce = fn () => event(new AuditEntryRecorded($record));
+
+        // Connection::afterCommit() would attach to the latest transaction of any
+        // connection, so an entry on a dedicated connection would vanish with a
+        // business transaction it never belonged to.
+        /** @var DatabaseTransactionsManager $transactions */
+        $transactions = app('db.transactions');
+
+        $transaction = $transactions->callbackApplicableTransactions()
+            ->last(fn (DatabaseTransactionRecord $transaction): bool => $transaction->connection === $record->getConnection()->getName());
+
+        if ($transaction === null) {
+            $announce();
+
+            return;
+        }
+
+        $transaction->addCallback($announce);
+    }
+
+    /**
+     * JSON cannot carry bytes that are not UTF-8, so a binary value is recorded as
+     * its length and SHA-256 digest: the entry still shows that it changed.
+     *
+     * @param  array<array-key, mixed>  $values
+     * @return array<array-key, mixed>
+     */
+    private function storable(array $values): array
+    {
+        return array_map(function (mixed $value): mixed {
+            if (is_array($value)) {
+                return $this->storable($value);
+            }
+
+            if (is_resource($value)) {
+                $value = $this->contents($value);
+            }
+
+            if (! is_string($value) || mb_check_encoding($value, 'UTF-8')) {
+                return $value;
+            }
+
+            return ['binary' => ['bytes' => strlen($value), 'sha256' => hash('sha256', $value)]];
+        }, $values);
+    }
+
+    /** @param  resource  $stream */
+    private function contents($stream): string
+    {
+        $position = ftell($stream);
+        rewind($stream);
+        $contents = (string) stream_get_contents($stream);
+
+        if ($position !== false) {
+            fseek($stream, $position);
+        }
+
+        return $contents;
     }
 
     private function tenantIsRequired(): bool

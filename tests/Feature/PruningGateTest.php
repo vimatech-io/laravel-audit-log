@@ -52,11 +52,28 @@ it('refuses an update even while a prune is running', function (): void {
     $entry = Audit::record('kept');
 
     AppendOnlyTrigger::whilePruning(auditTable(), function () use ($entry): void {
-        expect(fn () => DB::table(auditTable())->where('id', $entry->id)->update(['action' => 'tampered']))
+        expect(fn () => DB::transaction(fn () => DB::table(auditTable())->where('id', $entry->id)->update(['action' => 'tampered'])))
             ->toThrow(QueryException::class, 'append-only');
     });
 
     expect($entry->fresh()?->action)->toBe('kept');
+});
+
+it('fails rather than reporting a prune whose transaction PostgreSQL aborted', function (): void {
+    if (driver() !== 'pgsql') {
+        $this->markTestSkipped('Only PostgreSQL aborts the whole transaction on a failed statement.');
+    }
+
+    $entry = Audit::record('kept');
+
+    expect(fn () => AppendOnlyTrigger::whilePruning(auditTable(), function () use ($entry): int {
+        try {
+            DB::table(auditTable())->where('id', $entry->id)->update(['action' => 'tampered']);
+        } catch (QueryException) {
+        }
+
+        return 1;
+    }))->toThrow(QueryException::class, 'current transaction is aborted');
 });
 
 it('closes the gate when the prune finishes', function (): void {
@@ -89,4 +106,39 @@ it('leaves no gate open for the next session once the prune is over', function (
 
     expect(fn () => observer()->table(auditTable())->where('id', $entry->id)->delete())
         ->toThrow(QueryException::class, 'append-only');
+});
+
+it('closes the gate when the prune returns inside a transaction the caller opened', function (): void {
+    $entry = Audit::record('kept');
+
+    DB::beginTransaction();
+
+    try {
+        AppendOnlyTrigger::whilePruning(auditTable(), fn (): int => 0);
+
+        expect(fn () => DB::table(auditTable())->where('id', $entry->id)->delete())
+            ->toThrow(QueryException::class, 'append-only');
+    } finally {
+        DB::rollBack();
+    }
+
+    expect(AuditEntry::query()->whereKey($entry->id)->count())->toBe(1);
+});
+
+it('closes the gate when the prune throws inside a transaction the caller opened', function (): void {
+    $entry = Audit::record('kept');
+
+    DB::beginTransaction();
+
+    try {
+        expect(fn () => AppendOnlyTrigger::whilePruning(auditTable(), fn () => throw new RuntimeException('prune failed')))
+            ->toThrow(RuntimeException::class, 'prune failed');
+
+        expect(fn () => DB::table(auditTable())->where('id', $entry->id)->delete())
+            ->toThrow(QueryException::class, 'append-only');
+    } finally {
+        DB::rollBack();
+    }
+
+    expect(AuditEntry::query()->whereKey($entry->id)->count())->toBe(1);
 });

@@ -46,6 +46,8 @@ class AuditEntry extends Model
 
     public const IP_LENGTH = 45;
 
+    public const USER_AGENT_LENGTH = 1024;
+
     public $timestamps = false;
 
     protected $guarded = [];

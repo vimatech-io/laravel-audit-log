@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Vimatech\AuditLog\Contracts\RetentionPolicy;
 use Vimatech\AuditLog\Facades\Audit;
@@ -124,4 +125,66 @@ it('prunes and records itself even when the application requires a tenant', func
 
     expect(AuditEntry::query()->forAction('ancient')->count())->toBe(0)
         ->and(AuditEntry::query()->forAction('audit_log.pruned')->sole()->tenant_id)->toBeNull();
+});
+
+it('records what it removed when it fails partway', function (): void {
+    recordAt('2020-01-01 10:00:00', 'ancient');
+    recordAt('2020-02-01 10:00:00', 'older');
+    recordAt('2020-03-01 10:00:00', 'old');
+
+    keepFor(30);
+
+    $deletes = 0;
+    DB::connection()->beforeExecuting(function (string $query) use (&$deletes): void {
+        if (str_starts_with(strtolower(ltrim($query)), 'delete') && ++$deletes === 2) {
+            throw new RuntimeException('connection lost');
+        }
+    });
+
+    expect(fn () => Artisan::call('audit-log:prune', ['--chunk' => 1]))->toThrow(RuntimeException::class, 'connection lost');
+
+    $pruned = AuditEntry::query()->forAction('audit_log.pruned')->sole();
+
+    expect(AuditEntry::query()->forAction(['ancient', 'older', 'old'])->orderBy('id')->pluck('action')->all())->toBe(['older', 'old'])
+        ->and($pruned->metadata)->toMatchArray(['removed' => 1, 'completed' => false]);
+});
+
+it('marks a prune that ran to the end as completed', function (): void {
+    recordAt('2020-01-01 10:00:00', 'ancient');
+    keepFor(30);
+
+    $this->artisan('audit-log:prune')->assertSuccessful();
+
+    expect(AuditEntry::query()->forAction('audit_log.pruned')->sole()->metadata['completed'])->toBeTrue();
+});
+
+it('accepts a chunk larger than a database accepts bound parameters', function (): void {
+    $table = (new AuditEntry)->getTable();
+    $rows = array_fill(0, 500, ['action' => 'ancient', 'occurred_at' => '2020-01-01 10:00:00']);
+
+    for ($i = 0; $i < 134; $i++) {
+        DB::table($table)->insert($rows);
+    }
+
+    keepFor(30);
+
+    $this->artisan('audit-log:prune', ['--chunk' => 70000])->assertSuccessful();
+
+    expect(AuditEntry::query()->forAction('ancient')->count())->toBe(0)
+        ->and(AuditEntry::query()->forAction('audit_log.pruned')->sole()->metadata['removed'])->toBe(67000);
+});
+
+it('records a prune whose first chunk fails as having removed nothing', function (): void {
+    recordAt('2020-01-01 10:00:00', 'ancient');
+    keepFor(30);
+
+    $table = (new AuditEntry)->getTable();
+    DB::connection()->beforeExecuting(function (string $query) use ($table): void {
+        if (str_starts_with(strtolower(ltrim($query)), 'delete') && str_contains($query, $table)) {
+            throw new RuntimeException('connection lost');
+        }
+    });
+
+    expect(fn () => Artisan::call('audit-log:prune'))->toThrow(RuntimeException::class, 'connection lost')
+        ->and(AuditEntry::query()->forAction('audit_log.pruned')->sole()->metadata)->toMatchArray(['removed' => 0, 'completed' => false]);
 });

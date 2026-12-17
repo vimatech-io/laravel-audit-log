@@ -69,6 +69,26 @@ it('prefers the tenant the subject names over the ambient one', function (): voi
     expect($entry->tenant->is($owner))->toBeTrue();
 });
 
+it('falls back to the context when the subject provides no tenant', function (): void {
+    $ambient = Workspace::create(['name' => 'Ambient']);
+    app(AuditContext::class)->inTenant($ambient);
+
+    $orphan = Lease::withoutEvents(fn () => Lease::create(['workspace_id' => 999, 'rent_minor' => 1, 'tenant_name' => 'J']));
+
+    expect(Audit::record('lease.renewed', $orphan)->tenant->is($ambient))->toBeTrue()
+        ->and(Audit::action('lease.exported')->on($orphan)->record()->tenant->is($ambient))->toBeTrue();
+});
+
+it('accepts a subject without a tenant of its own when the context carries one and the application requires one', function (): void {
+    config()->set('audit-log.require_tenant', true);
+    $ambient = Workspace::create(['name' => 'Ambient']);
+    app(AuditContext::class)->inTenant($ambient);
+
+    $lease = Lease::create(['workspace_id' => 999, 'rent_minor' => 1, 'tenant_name' => 'J']);
+
+    expect(AuditEntry::query()->forSubject($lease)->sole()->tenant->is($ambient))->toBeTrue();
+});
+
 it('refuses an entry with no tenant when the application requires one', function (): void {
     config()->set('audit-log.require_tenant', true);
 

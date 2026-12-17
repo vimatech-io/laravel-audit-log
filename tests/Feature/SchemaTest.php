@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Vimatech\AuditLog\Facades\Audit;
@@ -136,4 +137,69 @@ it('refuses to remove a trigger it cannot have installed', function (): void {
 
     expect(fn () => AppendOnlyTrigger::remove('audit_log_entries', 'exotic'))
         ->toThrow(RuntimeException::class, 'sqlsrv');
+});
+
+it('leaves no table behind when the trigger cannot be installed, so the migration can run again', function (): void {
+    config()->set('audit-log.tables.entries', 'audit_retry');
+    $migration = require __DIR__.'/../../database/migrations/create_audit_log_entries_table.php';
+
+    $refused = false;
+    DB::connection()->beforeExecuting(function (string $query) use (&$refused): void {
+        if (! $refused && str_starts_with(strtolower(ltrim($query)), 'create trigger')) {
+            $refused = true;
+
+            throw new RuntimeException('trigger refused');
+        }
+    });
+
+    expect(fn () => $migration->up())->toThrow(RuntimeException::class, 'trigger refused')
+        ->and(Schema::hasTable('audit_retry'))->toBeFalse();
+
+    $migration->up();
+
+    $id = DB::table('audit_retry')->insertGetId(['action' => 'kept', 'occurred_at' => now()]);
+
+    expect(fn () => DB::table('audit_retry')->where('id', $id)->delete())->toThrow(QueryException::class, 'append-only');
+});
+
+it('reports why the trigger failed when the migration runner holds a transaction', function (): void {
+    if (DB::connection()->getDriverName() !== 'pgsql') {
+        $this->markTestSkipped('Only PostgreSQL runs this migration inside a transaction and aborts it on the first error.');
+    }
+
+    config()->set('audit-log.tables.entries', 'audit_runner');
+    DB::statement('DROP FUNCTION IF EXISTS audit_runner_append_only() CASCADE');
+    DB::statement("CREATE FUNCTION audit_runner_append_only() RETURNS integer AS 'select 1' LANGUAGE sql");
+
+    $path = sys_get_temp_dir().'/audit-log-runner-'.bin2hex(random_bytes(4));
+    mkdir($path);
+    copy(__DIR__.'/../../database/migrations/create_audit_log_entries_table.php', $path.'/2026_01_01_000000_create_audit_runner_table.php');
+
+    try {
+        expect(fn () => Artisan::call('migrate', ['--path' => $path, '--realpath' => true]))
+            ->toThrow(QueryException::class, 'cannot change return type')
+            ->and(Schema::hasTable('audit_runner'))->toBeFalse();
+
+        DB::statement('DROP FUNCTION audit_runner_append_only()');
+
+        Artisan::call('migrate', ['--path' => $path, '--realpath' => true]);
+
+        expect(Schema::hasTable('audit_runner'))->toBeTrue();
+    } finally {
+        unlink($path.'/2026_01_01_000000_create_audit_runner_table.php');
+        rmdir($path);
+    }
+});
+
+it('refuses a table name too long for the trigger names the engine can hold', function (): void {
+    if (DB::connection()->getDriverName() === 'sqlite') {
+        $this->markTestSkipped('SQLite sets no limit on identifier length.');
+    }
+
+    $table = str_repeat('a', 60);
+    Schema::create($table, function (Blueprint $blueprint): void {
+        $blueprint->id();
+    });
+
+    expect(fn () => AppendOnlyTrigger::install($table))->toThrow(RuntimeException::class, 'leaves no room for the trigger names');
 });

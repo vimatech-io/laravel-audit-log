@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Vimatech\AuditLog;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
+use LogicException;
+use WeakReference;
 
 final class AuditContext
 {
@@ -23,6 +26,12 @@ final class AuditContext
     private ?string $ip = null;
 
     private ?string $userAgent = null;
+
+    /** @var WeakReference<Request>|null */
+    private ?WeakReference $request = null;
+
+    /** @var list<array{0: object, 1: self}> */
+    private array $suspended = [];
 
     public function inTenant(?Model $tenant): self
     {
@@ -58,6 +67,17 @@ final class AuditContext
         $this->requestId = $requestId;
         $this->ip = $ip;
         $this->userAgent = $userAgent;
+
+        return $this;
+    }
+
+    public function forgetPreviousRequest(Request $current): self
+    {
+        if ($this->request !== null && $this->request->get() !== $current) {
+            $this->flush();
+        }
+
+        $this->request = WeakReference::create($current);
 
         return $this;
     }
@@ -102,6 +122,52 @@ final class AuditContext
         return $this->userAgent;
     }
 
+    /**
+     * @internal Called around each console command and scheduled task, with the
+     *           object identifying it, so each one starts from an empty context.
+     */
+    public function suspendFor(object $scope): void
+    {
+        $saved = clone $this;
+        $saved->suspended = [];
+        $this->suspended[] = [$scope, $saved];
+
+        $this->flush();
+    }
+
+    /**
+     * @internal Laravel 13 reports a failed foreground task as finished, then as
+     *           failed: the second call finds its scope already resumed and does
+     *           nothing.
+     */
+    public function resumeFor(object $scope): void
+    {
+        $frame = end($this->suspended);
+
+        if ($frame === false || $frame[0] !== $scope) {
+            foreach ($this->suspended as [$suspended]) {
+                if ($suspended === $scope) {
+                    throw new LogicException('The audit context was resumed out of order: an inner command or task never reported its end.');
+                }
+            }
+
+            return;
+        }
+
+        array_pop($this->suspended);
+        $saved = $frame[1];
+
+        $this->tenant = $saved->tenant;
+        $this->actor = $saved->actor;
+        $this->actorGuard = $saved->actorGuard;
+        $this->impersonator = $saved->impersonator;
+        $this->reason = $saved->reason;
+        $this->requestId = $saved->requestId;
+        $this->ip = $saved->ip;
+        $this->userAgent = $saved->userAgent;
+        $this->request = $saved->request;
+    }
+
     public function flush(): void
     {
         $this->tenant = null;
@@ -112,5 +178,6 @@ final class AuditContext
         $this->requestId = null;
         $this->ip = null;
         $this->userAgent = null;
+        $this->request = null;
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Vimatech\AuditLog\Models\AuditEntry;
 use Vimatech\AuditLog\Support\AppendOnlyTrigger;
@@ -52,7 +53,19 @@ return new class extends Migration
             $table->index('request_id');
         });
 
-        AppendOnlyTrigger::install($table, $connection);
+        // MySQL and MariaDB commit DDL as they go: a table left without its trigger
+        // would make the next attempt fail on "table already exists". Inside the
+        // runner's transaction (PostgreSQL, SQLite) the rollback removes it, and
+        // PostgreSQL would refuse the drop anyway once the transaction has failed.
+        try {
+            AppendOnlyTrigger::install($table, $connection);
+        } catch (Throwable $exception) {
+            if (DB::connection($connection)->transactionLevel() === 0) {
+                Schema::connection($connection)->dropIfExists($table);
+            }
+
+            throw $exception;
+        }
     }
 
     public function down(): void

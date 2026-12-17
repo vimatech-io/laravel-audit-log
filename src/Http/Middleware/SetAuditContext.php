@@ -24,15 +24,13 @@ final class SetAuditContext
     {
         [$actor, $guard] = $this->resolveActor($request);
 
-        // A worker loop reuses the container, so this instance may still hold the previous request.
-        $this->context->flush();
-
         $this->context
+            ->forgetPreviousRequest($request)
             ->actingAs($actor, $guard)
             ->fromRequest(
                 requestId: $this->requestId($request),
                 ip: config('audit-log.capture.ip', true) ? $request->ip() : null,
-                userAgent: config('audit-log.capture.user_agent', true) ? $request->userAgent() : null,
+                userAgent: config('audit-log.capture.user_agent', true) ? $this->fromClient($request->userAgent(), AuditEntry::USER_AGENT_LENGTH) : null,
             );
 
         return $next($request);
@@ -40,13 +38,18 @@ final class SetAuditContext
 
     private function requestId(Request $request): string
     {
-        $header = trim((string) $request->header('X-Request-Id', ''));
+        $header = config('audit-log.trust_request_id_header', true)
+            ? $this->fromClient($request->header('X-Request-Id'), AuditEntry::REQUEST_ID_LENGTH)
+            : null;
 
-        if ($header === '') {
-            return (string) Str::uuid();
-        }
+        return $header ?? (string) Str::uuid();
+    }
 
-        return Str::limit($header, AuditEntry::REQUEST_ID_LENGTH, '');
+    private function fromClient(?string $value, int $length): ?string
+    {
+        $value = trim((string) preg_replace('/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u', '', mb_scrub((string) $value, 'UTF-8')));
+
+        return $value === '' ? null : mb_substr($value, 0, $length);
     }
 
     /** @return array{0: Model|null, 1: string|null} */

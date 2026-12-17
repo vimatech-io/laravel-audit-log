@@ -7,6 +7,7 @@ use Vimatech\AuditLog\Models\AuditEntry;
 use Vimatech\AuditLog\Tests\Fixtures\Document;
 use Vimatech\AuditLog\Tests\Fixtures\Inspection;
 use Vimatech\AuditLog\Tests\Fixtures\Lease;
+use Vimatech\AuditLog\Tests\Fixtures\VisibleLease;
 use Vimatech\AuditLog\Tests\Fixtures\Workspace;
 
 beforeEach(function (): void {
@@ -27,6 +28,26 @@ it('records creation without hidden, excluded or timestamp attributes', function
         ->and($entry->tenant->is($this->workspace))->toBeTrue()
         ->and($entry->before)->toBeNull()
         ->and($entry->after)->toBe(['id' => $lease->id, 'rent_minor' => 120000, 'tenant_name' => 'Jane']);
+});
+
+it('records only the attributes a $visible allowlist names, and still none it hides', function (): void {
+    $lease = VisibleLease::create([
+        'workspace_id' => $this->workspace->id,
+        'rent_minor' => 120000,
+        'tenant_name' => 'Jane',
+        'tenant_phone' => '+33600000000',
+    ]);
+
+    expect(AuditEntry::query()->forSubject($lease)->sole()->after)
+        ->toBe(['id' => $lease->id, 'rent_minor' => 120000, 'tenant_name' => 'Jane']);
+});
+
+it('records nothing when only attributes outside the $visible allowlist change', function (): void {
+    $lease = VisibleLease::create(['workspace_id' => $this->workspace->id, 'rent_minor' => 120000, 'tenant_name' => 'Jane']);
+
+    $lease->update(['workspace_id' => Workspace::create(['name' => 'Other'])->id]);
+
+    expect(AuditEntry::query()->forSubject($lease)->forAction('visible_lease.updated')->count())->toBe(0);
 });
 
 it('records only what changed on update, with before and after', function (): void {
@@ -102,4 +123,13 @@ it('keeps the plaintext of an encrypted attribute out of the log', function (): 
         ->and($entry->after['access_code'])->not->toBe('second-code')
         ->and(Crypt::decryptString($entry->before['access_code']))->toBe('first-code')
         ->and(Crypt::decryptString($entry->after['access_code']))->toBe('second-code');
+});
+
+it('records nothing for a mass update or delete through the query builder', function (): void {
+    $lease = Lease::create(['workspace_id' => $this->workspace->id, 'rent_minor' => 120000, 'tenant_name' => 'Jane']);
+
+    Lease::query()->whereKey($lease->id)->update(['rent_minor' => 999999]);
+    Lease::query()->whereKey($lease->id)->delete();
+
+    expect(AuditEntry::query()->forSubject($lease)->pluck('action')->all())->toBe(['lease.created']);
 });

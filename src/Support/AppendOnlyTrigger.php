@@ -13,11 +13,11 @@ final class AppendOnlyTrigger
 {
     private const MESSAGE = 'audit log is append-only';
 
+    private const LONGEST_SUFFIX = '_append_only';
+
     public static function install(string $table, ?string $connection = null): void
     {
-        self::assertSafeIdentifier($table);
-        $connection ??= self::defaultConnection();
-        $driver = DB::connection($connection)->getDriverName();
+        [$table, $connection, $driver] = self::resolve($table, $connection);
 
         match ($driver) {
             'pgsql' => self::installPostgres($table, $connection),
@@ -29,9 +29,7 @@ final class AppendOnlyTrigger
 
     public static function remove(string $table, ?string $connection = null): void
     {
-        self::assertSafeIdentifier($table);
-        $connection ??= self::defaultConnection();
-        $driver = DB::connection($connection)->getDriverName();
+        [$table, $connection, $driver] = self::resolve($table, $connection);
 
         match ($driver) {
             'pgsql' => self::removePostgres($table, $connection),
@@ -51,9 +49,7 @@ final class AppendOnlyTrigger
      */
     public static function whilePruning(string $table, callable $callback, ?string $connection = null): mixed
     {
-        self::assertSafeIdentifier($table);
-        $connection ??= self::defaultConnection();
-        $driver = DB::connection($connection)->getDriverName();
+        [$table, $connection, $driver] = self::resolve($table, $connection);
 
         return match ($driver) {
             'pgsql' => self::pruningPostgres($callback, $connection),
@@ -74,7 +70,14 @@ final class AppendOnlyTrigger
         return DB::connection($connection)->transaction(function () use ($callback, $connection) {
             DB::connection($connection)->statement("SET LOCAL audit_log.pruning = 'on'");
 
-            return $callback();
+            $result = $callback();
+
+            // Inside a caller's transaction this runs in a savepoint, and SET LOCAL
+            // would outlive it until the outer commit. A savepoint rolled back on
+            // failure undoes it already.
+            DB::connection($connection)->statement("SET LOCAL audit_log.pruning = 'off'");
+
+            return $result;
         });
     }
 
@@ -130,6 +133,37 @@ final class AppendOnlyTrigger
     private static function unsupported(string $driver): RuntimeException
     {
         return new RuntimeException("The audit log requires an append-only trigger, which driver [{$driver}] does not support. Supported drivers: pgsql, mysql, mariadb, sqlite.");
+    }
+
+    /** @return array{0: string, 1: string|null, 2: string} */
+    private static function resolve(string $table, ?string $connection): array
+    {
+        $connection ??= self::defaultConnection();
+        $database = DB::connection($connection);
+        $table = $database->getTablePrefix().$table;
+
+        $driver = $database->getDriverName();
+
+        self::assertSafeIdentifier($table);
+        self::assertNamesFit($table, $driver);
+
+        return [$table, $connection, $driver];
+    }
+
+    // PostgreSQL truncates a longer name silently, and two truncated trigger names can collide.
+    private static function assertNamesFit(string $table, string $driver): void
+    {
+        $limit = match ($driver) {
+            'pgsql' => 63,
+            'mysql', 'mariadb' => 64,
+            default => null,
+        };
+
+        $longest = strlen($table) + strlen(self::LONGEST_SUFFIX);
+
+        if ($limit !== null && $longest > $limit) {
+            throw new RuntimeException("The table name [{$table}] leaves no room for the trigger names: [{$table}".self::LONGEST_SUFFIX."] is {$longest} characters long, and [{$driver}] accepts {$limit}. Use a shorter table name or prefix.");
+        }
     }
 
     private static function assertSafeIdentifier(string $table): void
